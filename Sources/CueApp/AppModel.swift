@@ -13,6 +13,7 @@ struct EditorDraft: Equatable {
     let editingID: UUID?
     var title: String
     var content: String
+    var group: String?
     var isPinned: Bool
     let openedFromCapture: Bool
 
@@ -23,6 +24,7 @@ struct EditorDraft: Equatable {
         editingID: UUID?,
         title: String,
         content: String,
+        group: String? = nil,
         isPinned: Bool,
         openedFromCapture: Bool = false
     ) {
@@ -30,9 +32,15 @@ struct EditorDraft: Equatable {
         self.editingID = editingID
         self.title = title
         self.content = content
+        self.group = PromptItem.normalizedGroup(group)
         self.isPinned = isPinned
         self.openedFromCapture = openedFromCapture
     }
+}
+
+enum InlineGroupAction: Equatable {
+    case creating
+    case renaming(oldName: String)
 }
 
 enum PanelMode: Equatable {
@@ -60,6 +68,13 @@ final class AppModel {
             reconcileSelection()
         }
     }
+    var activeGroupFilter: GroupFilter = .all {
+        didSet {
+            reconcileSelection()
+        }
+    }
+    var inlineGroupAction: InlineGroupAction?
+    var isAddingGroupInEditor: Bool = false
     var selectedPromptID: UUID?
     var hoveredPromptID: UUID?
     var mode: PanelMode = .picker {
@@ -93,8 +108,26 @@ final class AppModel {
         recordingHotkeyTarget != nil
     }
 
+    var availableGroups: [String] {
+        PromptSearch.availableGroups(savedGroups: settings.groups, items: prompts)
+    }
+
+    var hasUngroupedPrompts: Bool {
+        prompts.contains { PromptItem.normalizedGroup($0.group) == nil }
+    }
+
+    var groupFilterTabs: [GroupFilter] {
+        let groups = availableGroups
+        var tabs: [GroupFilter] = [.all]
+        tabs.append(contentsOf: groups.map { .named($0) })
+        if !groups.isEmpty && hasUngroupedPrompts {
+            tabs.append(.ungrouped)
+        }
+        return tabs
+    }
+
     var filteredPrompts: [PromptItem] {
-        PromptSearch.filter(prompts, query: searchQuery)
+        PromptSearch.filter(prompts, query: searchQuery, groupFilter: activeGroupFilter)
     }
 
     var selectedPrompt: PromptItem? {
@@ -294,15 +327,145 @@ final class AppModel {
         }
     }
 
+    // MARK: - Group Management
+
+    func selectGroupFilter(_ filter: GroupFilter) {
+        inlineGroupAction = nil
+        activeGroupFilter = filter
+        focusSearchToken &+= 1
+    }
+
+    func cycleGroupFilter(delta: Int) {
+        let tabs = groupFilterTabs
+        guard tabs.count > 1 else { return }
+        let currentIndex = tabs.firstIndex(of: activeGroupFilter) ?? 0
+        let nextIndex = (currentIndex + delta + tabs.count) % tabs.count
+        activeGroupFilter = tabs[nextIndex]
+    }
+
+    func beginCreatingGroup() {
+        inlineGroupAction = .creating
+    }
+
+    func beginRenamingGroup(_ oldName: String) {
+        inlineGroupAction = .renaming(oldName: oldName)
+    }
+
+    func cancelInlineGroupAction() {
+        guard inlineGroupAction != nil else { return }
+        inlineGroupAction = nil
+        focusSearchToken &+= 1
+    }
+
+    @discardableResult
+    func createGroup(_ rawName: String, selectAfterCreate: Bool = true) -> String? {
+        guard let name = PromptItem.normalizedGroup(rawName) else {
+            inlineGroupAction = nil
+            focusSearchToken &+= 1
+            return nil
+        }
+
+        if !availableGroups.contains(name) {
+            settings.groups.append(name)
+            persistSettings()
+        }
+        inlineGroupAction = nil
+        if selectAfterCreate {
+            activeGroupFilter = .named(name)
+        }
+        focusSearchToken &+= 1
+        return name
+    }
+
+    func renameGroup(from oldName: String, to rawNewName: String) {
+        inlineGroupAction = nil
+        guard let newName = PromptItem.normalizedGroup(rawNewName), newName != oldName else {
+            focusSearchToken &+= 1
+            return
+        }
+
+        // Update saved groups list cleanly without duplicates.
+        var updatedGroups = availableGroups
+        if let idx = updatedGroups.firstIndex(of: oldName) {
+            updatedGroups[idx] = newName
+        } else {
+            updatedGroups.append(newName)
+        }
+        var seen: Set<String> = []
+        settings.groups = updatedGroups.filter { seen.insert($0).inserted }
+
+        var promptsChanged = false
+        let now = Date()
+        for idx in prompts.indices where PromptItem.normalizedGroup(prompts[idx].group) == oldName {
+            prompts[idx].group = newName
+            prompts[idx].updatedAt = now
+            promptsChanged = true
+        }
+
+        if activeGroupFilter == .named(oldName) {
+            activeGroupFilter = .named(newName)
+        }
+        persistSettings()
+        if promptsChanged {
+            persistPrompts()
+        }
+        focusSearchToken &+= 1
+    }
+
+    func deleteGroup(_ name: String) {
+        inlineGroupAction = nil
+        settings.groups.removeAll(where: { $0 == name })
+
+        var promptsChanged = false
+        let now = Date()
+        for idx in prompts.indices where PromptItem.normalizedGroup(prompts[idx].group) == name {
+            prompts[idx].group = nil
+            prompts[idx].updatedAt = now
+            promptsChanged = true
+        }
+
+        if activeGroupFilter == .named(name) {
+            activeGroupFilter = .all
+        }
+        persistSettings()
+        if promptsChanged {
+            persistPrompts()
+        }
+        reconcileSelection()
+        focusSearchToken &+= 1
+    }
+
+    func assignGroup(_ group: String?, to promptID: UUID) {
+        guard let index = prompts.firstIndex(where: { $0.id == promptID }) else { return }
+        let normalized = PromptItem.normalizedGroup(group)
+        prompts[index].group = normalized
+        prompts[index].updatedAt = Date()
+
+        if let normalized, !settings.groups.contains(normalized) {
+            settings.groups.append(normalized)
+            persistSettings()
+        }
+        persistPrompts()
+        reconcileGroupFilterValidity()
+        reconcileSelection()
+    }
+
     // MARK: - CRUD
 
     func openNewPromptEditor(prefillTitle: String? = nil, prefillContent: String = "") {
         let initialTitle = prefillTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let initialGroup: String? = if case .named(let groupName) = activeGroupFilter {
+            groupName
+        } else {
+            nil
+        }
+        inlineGroupAction = nil
         mode = .editor(
             EditorDraft(
                 editingID: nil,
                 title: initialTitle,
                 content: prefillContent,
+                group: initialGroup,
                 isPinned: false
             )
         )
@@ -310,11 +473,13 @@ final class AppModel {
     }
 
     func openEditor(for prompt: PromptItem) {
+        inlineGroupAction = nil
         mode = .editor(
             EditorDraft(
                 editingID: prompt.id,
                 title: prompt.title,
                 content: prompt.content,
+                group: prompt.group,
                 isPinned: prompt.isPinned
             )
         )
@@ -322,6 +487,7 @@ final class AppModel {
     }
 
     func openSettings() {
+        inlineGroupAction = nil
         refreshAccessibilityStatus()
         mode = .settings
     }
@@ -345,11 +511,18 @@ final class AppModel {
             return false
         }
 
+        let normalizedGroup = PromptItem.normalizedGroup(draft.group)
+        if let normalizedGroup, !settings.groups.contains(normalizedGroup) {
+            settings.groups.append(normalizedGroup)
+            persistSettings()
+        }
+
         let now = Date()
         if let editingID = draft.editingID,
            let index = prompts.firstIndex(where: { $0.id == editingID }) {
             prompts[index].title = title
             prompts[index].content = draft.content
+            prompts[index].group = normalizedGroup
             prompts[index].isPinned = draft.isPinned
             prompts[index].updatedAt = now
             selectedPromptID = editingID
@@ -357,6 +530,7 @@ final class AppModel {
             let newItem = PromptItem(
                 title: title,
                 content: draft.content,
+                group: normalizedGroup,
                 isPinned: draft.isPinned,
                 createdAt: now,
                 updatedAt: now
@@ -366,16 +540,20 @@ final class AppModel {
         }
 
         persistPrompts()
+        reconcileGroupFilterValidity()
 
-        if draft.openedFromCapture {
+        if !draft.openedFromCapture {
+            if case .named(let activeName) = activeGroupFilter, activeName != normalizedGroup {
+                activeGroupFilter = normalizedGroup.map { .named($0) } ?? .all
+            }
+            mode = .picker
+        } else {
             cancelPendingQuickCaptureClose()
             quickCaptureCloseTask = Task { [weak self] in
                 try? await Task.sleep(for: .milliseconds(450))
                 guard !Task.isCancelled, let self else { return }
                 self.panelController?.hide()
             }
-        } else {
-            mode = .picker
         }
         return true
     }
@@ -390,6 +568,7 @@ final class AppModel {
     func deletePrompt(id: UUID) {
         prompts.removeAll(where: { $0.id == id })
         persistPrompts()
+        reconcileGroupFilterValidity()
         reconcileSelection()
         if case .editor(let draft) = mode, draft.editingID == id {
             mode = .picker
@@ -575,14 +754,14 @@ final class AppModel {
         switch mode {
         case .picker:
             let count = filteredPrompts.count
-            let headerAndFooter: CGFloat = 50 + 32 + 12
-            let rowHeight: CGFloat = 52
-            let listHeight: CGFloat = count == 0 ? 96 : min(CGFloat(count) * rowHeight, 6.2 * rowHeight)
+            let headerAndFooter: CGFloat = 60 + 38 + 34 + 14
+            let rowHeight: CGFloat = 60
+            let listHeight: CGFloat = count == 0 ? 114 : min(CGFloat(count) * rowHeight, 5.8 * rowHeight)
             targetHeight = headerAndFooter + listHeight
         case .editor:
-            targetHeight = 388
+            targetHeight = 452
         case .settings:
-            targetHeight = isAccessibilityTrusted ? 404 : 424
+            targetHeight = isAccessibilityTrusted ? 430 : 454
         }
         panelController.updateHeight(targetHeight)
     }
@@ -590,6 +769,15 @@ final class AppModel {
     func handleEscape() {
         if isRecordingHotkey {
             stopHotkeyRecordingIfNeeded()
+            return
+        }
+        if inlineGroupAction != nil {
+            cancelInlineGroupAction()
+            return
+        }
+        if isAddingGroupInEditor {
+            isAddingGroupInEditor = false
+            focusEditorTitleToken &+= 1
             return
         }
         switch mode {
@@ -610,8 +798,11 @@ final class AppModel {
         cancelPendingQuickCaptureClose()
         refreshAccessibilityStatus()
         hoveredPromptID = nil
+        inlineGroupAction = nil
+        isAddingGroupInEditor = false
         if case .picker = targetMode {
             searchQuery = ""
+            activeGroupFilter = .all
         }
         mode = targetMode
         reconcileSelection()
@@ -629,6 +820,8 @@ final class AppModel {
     private func handlePanelDidHide() {
         cancelPendingQuickCaptureClose()
         stopHotkeyRecordingIfNeeded()
+        inlineGroupAction = nil
+        isAddingGroupInEditor = false
         hoveredPromptID = nil
         if mode != .picker {
             mode = .picker
@@ -669,8 +862,8 @@ final class AppModel {
             return nil
         }
 
-        // 3. Picker shortcuts
-        if case .picker = mode {
+        // 3. Picker shortcuts (skip while inline group creation/renaming is active)
+        if case .picker = mode, inlineGroupAction == nil {
             // Cmd+N -> New prompt
             if flags == .command, event.charactersIgnoringModifiers?.lowercased() == "n" {
                 openNewPromptEditor(prefillTitle: searchQuery)
@@ -760,6 +953,21 @@ final class AppModel {
         prompts[index].useCount += 1
         prompts[index].lastUsedAt = Date()
         persistPrompts()
+    }
+
+    private func reconcileGroupFilterValidity() {
+        switch activeGroupFilter {
+        case .all:
+            break
+        case .named(let name):
+            if !availableGroups.contains(name) {
+                activeGroupFilter = .all
+            }
+        case .ungrouped:
+            if availableGroups.isEmpty || !hasUngroupedPrompts {
+                activeGroupFilter = .all
+            }
+        }
     }
 
     private func reconcileSelection() {

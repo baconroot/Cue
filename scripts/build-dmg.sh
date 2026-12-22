@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 APP_NAME="Cue"
-VERSION="${1:-0.2.0}"
+VERSION="${1:-0.3.0}"
 BUNDLE_ID="com.cue.promptlauncher"
 APP_DIR="$ROOT_DIR/build/${APP_NAME}.app"
 DMG_STAGING="$ROOT_DIR/build/dmg-staging"
@@ -74,7 +74,7 @@ cat > "$CONTENTS_DIR/Info.plist" <<EOF
     <key>CFBundleShortVersionString</key>
     <string>${VERSION}</string>
     <key>CFBundleVersion</key>
-    <string>2</string>
+    <string>3</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>LSUIElement</key>

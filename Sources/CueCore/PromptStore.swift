@@ -79,6 +79,7 @@ public struct PromptStorage: Sendable {
         struct SimpleImport: Decodable {
             let title: String
             let content: String
+            let group: String?
             let isPinned: Bool?
         }
 
@@ -87,6 +88,7 @@ public struct PromptStorage: Sendable {
                 PromptItem(
                     title: $0.title,
                     content: $0.content,
+                    group: $0.group,
                     isPinned: $0.isPinned ?? false
                 )
             }

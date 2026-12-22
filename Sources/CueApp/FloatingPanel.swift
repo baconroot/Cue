@@ -46,15 +46,15 @@ final class PanelController: NSObject, NSWindowDelegate {
 
     private var globalClickMonitor: Any?
     private var localKeyMonitor: Any?
-    private let panelWidth: CGFloat = 540
-    private var currentHeight: CGFloat = 340
+    private let panelWidth: CGFloat = 620
+    private var currentHeight: CGFloat = 400
 
     var isVisible: Bool {
         panel.isVisible
     }
 
     init<Content: View>(rootView: Content) {
-        let initialFrame = NSRect(x: 0, y: 0, width: 540, height: 340)
+        let initialFrame = NSRect(x: 0, y: 0, width: 620, height: 400)
         self.panel = FloatingPanel(contentRect: initialFrame)
         super.init()
 
@@ -63,7 +63,7 @@ final class PanelController: NSObject, NSWindowDelegate {
             self?.onEscape?()
         }
 
-        let cornerRadius: CGFloat = 14
+        let cornerRadius: CGFloat = 16
         let visualEffect = NSVisualEffectView(frame: initialFrame)
         visualEffect.material = .popover
         visualEffect.blendingMode = .behindWindow
@@ -123,7 +123,7 @@ final class PanelController: NSObject, NSWindowDelegate {
 
     /// Updates panel height while keeping the top edge anchored (zero vertical jitter while typing/filtering).
     func updateHeight(_ targetHeight: CGFloat) {
-        let clamped = min(max(targetHeight, 128), 480)
+        let clamped = min(max(targetHeight, 168), 520)
         guard abs(clamped - currentHeight) > 0.5 else { return }
         currentHeight = clamped
 

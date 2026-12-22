@@ -8,10 +8,19 @@ struct PromptEditorView: View {
     @State private var contentFocusToken: Int = 0
     @State private var savedConfirmation: Bool = false
     @State private var saveButtonHovering: Bool = false
+    @State private var newGroupText: String = ""
 
     init(model: AppModel, initialDraft: EditorDraft) {
         self.model = model
         self._draft = State(initialValue: initialDraft)
+    }
+
+    private var editorGroupOptions: [String] {
+        var list = model.availableGroups
+        if let current = PromptItem.normalizedGroup(draft.group), !list.contains(current) {
+            list.append(current)
+        }
+        return list
     }
 
     var body: some View {
@@ -19,7 +28,7 @@ struct PromptEditorView: View {
             headerBar
             hairlineDivider
 
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 11) {
                 TitleTextField(
                     text: $draft.title,
                     placeholder: titlePlaceholder,
@@ -34,17 +43,19 @@ struct PromptEditorView: View {
                         model.handleEscape()
                     }
                 )
-                .frame(height: 20)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 8)
+                .frame(height: 24)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
                 .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
                         .fill(Color.primary.opacity(0.045))
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
                         .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.75)
                 )
+
+                groupSelectorRow
 
                 PromptContentEditor(
                     text: $draft.content,
@@ -54,21 +65,21 @@ struct PromptEditorView: View {
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
                         .fill(Color.primary.opacity(0.045))
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
                         .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.75)
                 )
 
                 if let helperCaption {
                     Text(helperCaption)
-                        .font(.system(size: 11))
+                        .font(.system(size: 12))
                         .foregroundStyle(.tertiary)
                 }
             }
-            .padding(14)
+            .padding(16)
 
             hairlineDivider
             bottomBar
@@ -76,6 +87,73 @@ struct PromptEditorView: View {
         .onChange(of: model.focusEditorTitleToken) { _, _ in
             titleFocusToken &+= 1
         }
+    }
+
+    private var groupSelectorRow: some View {
+        HStack(spacing: 8) {
+            Text("分组")
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(.secondary)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    GroupChipButton(
+                        title: "不分组",
+                        isSelected: draft.group == nil
+                    ) {
+                        draft.group = nil
+                    }
+
+                    ForEach(editorGroupOptions, id: \.self) { group in
+                        GroupChipButton(
+                            title: group,
+                            isSelected: draft.group == group
+                        ) {
+                            draft.group = (draft.group == group) ? nil : group
+                        }
+                    }
+
+                    if model.isAddingGroupInEditor {
+                        InlineGroupTextField(
+                            text: $newGroupText,
+                            placeholder: "输入分组名",
+                            onCommit: {
+                                if let created = PromptItem.normalizedGroup(newGroupText) {
+                                    draft.group = created
+                                }
+                                newGroupText = ""
+                                model.isAddingGroupInEditor = false
+                            },
+                            onCancel: {
+                                newGroupText = ""
+                                model.isAddingGroupInEditor = false
+                            }
+                        )
+                        .frame(width: 108, height: 20)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+                                .fill(Color.primary.opacity(0.07))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+                                .strokeBorder(Color.primary.opacity(0.28), lineWidth: 0.9)
+                        )
+                    } else {
+                        GroupChipButton(
+                            title: "+ 新分组",
+                            isSelected: false,
+                            isSubtle: true
+                        ) {
+                            newGroupText = ""
+                            model.isAddingGroupInEditor = true
+                        }
+                    }
+                }
+            }
+        }
+        .frame(height: 30)
     }
 
     private var titlePlaceholder: String {
@@ -108,7 +186,7 @@ struct PromptEditorView: View {
             Spacer()
 
             Text(headerTitle)
-                .font(.system(size: 13, weight: .medium))
+                .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(.primary)
 
             Spacer()
@@ -133,9 +211,9 @@ struct PromptEditorView: View {
                 }
             }
         }
-        .padding(.leading, 7)
-        .padding(.trailing, 10)
-        .frame(height: 44)
+        .padding(.leading, 8)
+        .padding(.trailing, 12)
+        .frame(height: 48)
     }
 
     private var bottomBar: some View {
@@ -143,19 +221,19 @@ struct PromptEditorView: View {
             if savedConfirmation {
                 HStack(spacing: 6) {
                     Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 12))
+                        .font(.system(size: 13))
                         .foregroundStyle(.green)
                     Text("已存入 Cue")
-                        .font(.system(size: 11.5, weight: .medium))
+                        .font(.system(size: 12.5, weight: .medium))
                         .foregroundStyle(.secondary)
                 }
             } else if let notice = model.notice {
                 Text(notice.message)
-                    .font(.system(size: 11.5))
+                    .font(.system(size: 12.5))
                     .foregroundStyle(notice.kind == .warning ? .orange : .secondary)
             } else {
                 Text(draft.openedFromCapture ? "↵ 保存  ·  Esc 关闭" : "Esc 取消")
-                    .font(.system(size: 11.5))
+                    .font(.system(size: 12.5))
                     .foregroundStyle(.tertiary)
             }
 
@@ -164,18 +242,18 @@ struct PromptEditorView: View {
             Button(action: save) {
                 HStack(spacing: 6) {
                     Text(savedConfirmation ? "已保存" : "保存")
-                        .font(.system(size: 12.5, weight: .medium))
+                        .font(.system(size: 13.5, weight: .medium))
                     if !savedConfirmation {
                         Text(draft.openedFromCapture && canSave ? "↵" : "⌘↵")
-                            .font(.system(size: 10.5, design: .monospaced))
+                            .font(.system(size: 11.5, design: .monospaced))
                             .opacity(0.75)
                     }
                 }
                 .foregroundStyle(Color(nsColor: .controlBackgroundColor))
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 7)
                 .background(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .fill(
                             Color.primary.opacity(
                                 canSave && !savedConfirmation
@@ -184,15 +262,15 @@ struct PromptEditorView: View {
                             )
                         )
                 )
-                .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
             .buttonStyle(.plain)
             .disabled(!canSave || savedConfirmation)
             .onHover { saveButtonHovering = $0 }
             .animation(.easeOut(duration: 0.11), value: saveButtonHovering)
         }
-        .padding(.horizontal, 14)
-        .frame(height: 46)
+        .padding(.horizontal, 16)
+        .frame(height: 50)
         .background(Color.primary.opacity(0.02))
     }
 

@@ -1,22 +1,60 @@
 import Foundation
 
+public enum GroupFilter: Hashable, Sendable {
+    case all
+    case named(String)
+    case ungrouped
+}
+
 public enum PromptSearch {
+    /// Returns ordered, deduplicated group names combining user-defined groups and any groups referenced by prompts.
+    public static func availableGroups(savedGroups: [String], items: [PromptItem]) -> [String] {
+        var result: [String] = []
+        var seen: Set<String> = []
+
+        for raw in savedGroups {
+            if let name = PromptItem.normalizedGroup(raw), seen.insert(name).inserted {
+                result.append(name)
+            }
+        }
+        for item in items {
+            if let name = PromptItem.normalizedGroup(item.group), seen.insert(name).inserted {
+                result.append(name)
+            }
+        }
+        return result
+    }
+
     /// Filters and ranks prompts for instant lookup.
+    /// - Applies `groupFilter` first.
     /// - Empty query: pinned first, then most recently used / most used / most recently updated.
-    /// - Non-empty query: prioritizes exact/prefix/substring/fuzzy matches on title, then content.
-    public static func filter(_ items: [PromptItem], query: String) -> [PromptItem] {
+    /// - Non-empty query: prioritizes exact/prefix/substring/fuzzy matches on title, then group name & content.
+    public static func filter(
+        _ items: [PromptItem],
+        query: String,
+        groupFilter: GroupFilter = .all
+    ) -> [PromptItem] {
+        let scopedItems: [PromptItem] = switch groupFilter {
+        case .all:
+            items
+        case .named(let groupName):
+            items.filter { PromptItem.normalizedGroup($0.group) == groupName }
+        case .ungrouped:
+            items.filter { PromptItem.normalizedGroup($0.group) == nil }
+        }
+
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            return items.sorted(by: defaultOrder)
+            return scopedItems.sorted(by: defaultOrder)
         }
 
         let normalizedQuery = normalize(trimmed)
         let tokens = normalizedQuery.split(whereSeparator: \.isWhitespace).map(String.init)
 
         var scored: [(item: PromptItem, score: Int)] = []
-        scored.reserveCapacity(items.count)
+        scored.reserveCapacity(scopedItems.count)
 
-        for item in items {
+        for item in scopedItems {
             if let score = matchScore(item: item, fullQuery: normalizedQuery, tokens: tokens) {
                 scored.append((item, score))
             }
@@ -54,6 +92,7 @@ public enum PromptSearch {
     ) -> Int? {
         let title = normalize(item.title)
         let content = normalize(item.content)
+        let group = normalize(item.group ?? "")
 
         var baseScore: Int?
 
@@ -63,13 +102,17 @@ public enum PromptSearch {
             baseScore = 850
         } else if title.contains(fullQuery) {
             baseScore = 700
-        } else if tokens.count > 1 && tokens.allSatisfy({ title.contains($0) }) {
+        } else if !group.isEmpty && (group == fullQuery || group.hasPrefix(fullQuery)) {
+            baseScore = 660
+        } else if tokens.count > 1 && tokens.allSatisfy({ title.contains($0) || (!group.isEmpty && group.contains($0)) }) {
             baseScore = 620
         } else if let fuzzy = fuzzySubsequenceScore(query: fullQuery, in: title) {
             baseScore = 480 + fuzzy
+        } else if !group.isEmpty && group.contains(fullQuery) {
+            baseScore = 420
         } else if content.contains(fullQuery) {
             baseScore = 360
-        } else if tokens.count > 1 && tokens.allSatisfy({ title.contains($0) || content.contains($0) }) {
+        } else if tokens.count > 1 && tokens.allSatisfy({ title.contains($0) || content.contains($0) || (!group.isEmpty && group.contains($0)) }) {
             baseScore = 300
         }
 

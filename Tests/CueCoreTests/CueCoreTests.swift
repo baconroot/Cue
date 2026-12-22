@@ -88,6 +88,49 @@ struct CueCoreTests {
         #expect(loaded.autoPaste == false)
         #expect(loaded.restoreClipboard == false)
         #expect(loaded.restoreDelayMs == 500)
+        #expect(loaded.groups.isEmpty)
+    }
+
+    @Test func `group filter scopes prompts and search matches group names`() {
+        let dev = PromptItem(title: "代码审查", content: "找 bug", group: "开发")
+        let write = PromptItem(title: "润色", content: "改写文字", group: "写作")
+        let plain = PromptItem(title: "随手记", content: "其他内容", group: nil)
+        let all = [dev, write, plain]
+
+        #expect(PromptSearch.filter(all, query: "", groupFilter: .named("开发")).map(\.title) == ["代码审查"])
+        #expect(PromptSearch.filter(all, query: "", groupFilter: .ungrouped).map(\.title) == ["随手记"])
+        #expect(PromptSearch.filter(all, query: "写作", groupFilter: .all).map(\.title) == ["润色"])
+
+        let mergedGroups = PromptSearch.availableGroups(savedGroups: ["常用", "开发"], items: all)
+        #expect(mergedGroups == ["常用", "开发", "写作"])
+    }
+
+    @Test func `legacy prompts JSON without group field decodes cleanly`() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("CueLegacyPromptsTests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        let storage = PromptStorage(directoryURL: tempDir)
+        let legacyJSON = """
+        [
+          {
+            "id": "11111111-1111-1111-1111-111111111111",
+            "title": "旧版条目",
+            "content": "没有 group 字段",
+            "isPinned": false,
+            "useCount": 2,
+            "createdAt": "2025-01-01T00:00:00Z",
+            "updatedAt": "2025-01-01T00:00:00Z"
+          }
+        ]
+        """
+        try Data(legacyJSON.utf8).write(to: storage.promptsURL)
+
+        let loaded = try storage.loadPrompts()
+        let first = try #require(loaded.first)
+        #expect(first.title == "旧版条目")
+        #expect(first.group == nil)
     }
 
     @Test func `storage imports simplified JSON format`() throws {
@@ -97,12 +140,13 @@ struct CueCoreTests {
 
         let storage = PromptStorage(directoryURL: tempDir)
         let json = """
-        [{"title": "测试条目", "content": "具体内容", "isPinned": true}]
+        [{"title": "测试条目", "content": "具体内容", "group": "开发", "isPinned": true}]
         """
         let imported = try storage.decodeImportedPrompts(from: Data(json.utf8))
         let first = try #require(imported.first)
         #expect(first.title == "测试条目")
         #expect(first.content == "具体内容")
+        #expect(first.group == "开发")
         #expect(first.isPinned == true)
     }
 

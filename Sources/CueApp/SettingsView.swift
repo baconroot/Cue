@@ -51,19 +51,19 @@ struct SettingsView: View {
             Spacer()
 
             Text("设置")
-                .font(.system(size: 13, weight: .medium))
+                .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(.primary)
 
             Spacer()
 
             Text("Esc")
-                .font(.system(size: 11, design: .monospaced))
+                .font(.system(size: 12, design: .monospaced))
                 .foregroundStyle(.tertiary)
                 .frame(width: 48, alignment: .trailing)
         }
-        .padding(.leading, 7)
-        .padding(.trailing, 14)
-        .frame(height: 44)
+        .padding(.leading, 8)
+        .padding(.trailing, 16)
+        .frame(height: 48)
     }
 
     private var hotkeySection: some View {
@@ -99,12 +99,12 @@ struct SettingsView: View {
 
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 1.5) {
+                VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(.system(size: 12.5))
+                        .font(.system(size: 13.5))
                         .foregroundStyle(.primary)
                     Text(subtitle)
-                        .font(.system(size: 11))
+                        .font(.system(size: 12))
                         .foregroundStyle(.tertiary)
                 }
 
@@ -114,8 +114,8 @@ struct SettingsView: View {
                     HoverIconButton(
                         systemName: "arrow.counterclockwise",
                         helpText: "恢复默认 (\(defaultSpec.displayString))",
-                        size: 24,
-                        iconSize: 11
+                        size: 26,
+                        iconSize: 12
                     ) {
                         model.updateHotkey(defaultSpec, for: action)
                     }
@@ -135,7 +135,7 @@ struct SettingsView: View {
 
             if model.failedHotkeyActions.contains(action) {
                 Text("当前快捷键可能与其他应用冲突，请点击重新录入。")
-                    .font(.system(size: 11))
+                    .font(.system(size: 12))
                     .foregroundStyle(.orange)
             }
         }
@@ -196,7 +196,7 @@ struct SettingsView: View {
                             ? "辅助功能已授权（支持自动填入与划词收藏）"
                             : "辅助功能未授权（自动填入和划词收藏不可用）"
                     )
-                        .font(.system(size: 12.5))
+                        .font(.system(size: 13))
                         .foregroundStyle(.primary)
                 }
 
@@ -216,7 +216,7 @@ struct SettingsView: View {
 
             if !model.isAccessibilityTrusted {
                 Text("若列表里已开启仍未生效，请先选中 Cue 点「−」删除后重新添加，再重启应用。")
-                    .font(.system(size: 11))
+                    .font(.system(size: 11.5))
                     .foregroundStyle(.tertiary)
             }
         }
@@ -231,7 +231,7 @@ struct SettingsView: View {
                 subtleButton("导出 JSON") { model.exportPrompts() }
                 Spacer()
                 Text("共 \(model.prompts.count) 条")
-                    .font(.system(size: 11.5))
+                    .font(.system(size: 12.5))
                     .foregroundStyle(.tertiary)
             }
         }
@@ -239,7 +239,7 @@ struct SettingsView: View {
 
     private func sectionTitle(_ title: String) -> some View {
         Text(title)
-            .font(.system(size: 11.5, weight: .medium))
+            .font(.system(size: 12, weight: .medium))
             .foregroundStyle(.secondary)
     }
 
@@ -249,12 +249,12 @@ struct SettingsView: View {
         isOn: Binding<Bool>
     ) -> some View {
         HStack {
-            VStack(alignment: .leading, spacing: 1.5) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.system(size: 12.5))
+                    .font(.system(size: 13.5))
                     .foregroundStyle(.primary)
                 Text(subtitle)
-                    .font(.system(size: 11))
+                    .font(.system(size: 12))
                     .foregroundStyle(.tertiary)
             }
             Spacer()

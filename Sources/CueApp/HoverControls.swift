@@ -10,18 +10,18 @@ struct HoverBackButton: View {
         Button(action: action) {
             HStack(spacing: 4) {
                 Image(systemName: "chevron.left")
-                    .font(.system(size: 11.5, weight: .semibold))
+                    .font(.system(size: 12.5, weight: .semibold))
                 Text(title)
-                    .font(.system(size: 12.5, weight: .medium))
+                    .font(.system(size: 13.5, weight: .medium))
             }
             .foregroundStyle(hovering ? .primary : .secondary)
-            .padding(.horizontal, 7)
+            .padding(.horizontal, 8)
             .padding(.vertical, 5)
             .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
                     .fill(hovering ? Color.primary.opacity(0.08) : Color.clear)
             )
-            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
@@ -35,8 +35,8 @@ struct HoverIconButton: View {
     let helpText: String
     var isActive: Bool = false
     var isDestructive: Bool = false
-    var size: CGFloat = 26
-    var iconSize: CGFloat = 12
+    var size: CGFloat = 28
+    var iconSize: CGFloat = 13
     let action: () -> Void
     @State private var hovering = false
 
@@ -67,10 +67,10 @@ struct HoverIconButton: View {
                 .foregroundStyle(foregroundColor)
                 .frame(width: size, height: size)
                 .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
                         .fill(backgroundColor)
                 )
-                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
@@ -79,12 +79,12 @@ struct HoverIconButton: View {
     }
 }
 
-/// Secondary pill button (presets, Import/Export, permissions, empty-state CTA) with tactile hover state.
+/// Secondary pill button (Import/Export, permissions, empty-state CTA) with tactile hover state.
 struct HoverPillButton: View {
     let title: String
     var isActive: Bool = false
-    var fontSize: CGFloat = 11.5
-    var horizontalPadding: CGFloat = 9
+    var fontSize: CGFloat = 12.5
+    var horizontalPadding: CGFloat = 10
     var tracking: CGFloat = 0
     let action: () -> Void
     @State private var hovering = false
@@ -96,16 +96,63 @@ struct HoverPillButton: View {
                 .tracking(tracking)
                 .foregroundStyle(isActive ? Color(nsColor: .controlBackgroundColor) : .primary)
                 .padding(.horizontal, horizontalPadding)
-                .padding(.vertical, 5)
+                .padding(.vertical, 5.5)
                 .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
                         .fill(
                             isActive
                                 ? Color.primary.opacity(hovering ? 0.96 : 0.86)
                                 : Color.primary.opacity(hovering ? 0.13 : 0.065)
                         )
                 )
-                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.11), value: hovering)
+    }
+}
+
+/// Compact selectable chip used in the group filter bar and editor group selector.
+struct GroupChipButton: View {
+    let title: String
+    var isSelected: Bool = false
+    var isSubtle: Bool = false
+    let action: () -> Void
+    @State private var hovering = false
+
+    private var foregroundColor: Color {
+        if isSelected {
+            return Color(nsColor: .controlBackgroundColor)
+        }
+        if isSubtle {
+            return hovering ? .primary : .secondary
+        }
+        return hovering ? .primary : .primary.opacity(0.82)
+    }
+
+    private var backgroundColor: Color {
+        if isSelected {
+            return Color.primary.opacity(hovering ? 0.96 : 0.86)
+        }
+        if isSubtle {
+            return hovering ? Color.primary.opacity(0.09) : Color.clear
+        }
+        return Color.primary.opacity(hovering ? 0.11 : 0.055)
+    }
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 12.5, weight: isSelected ? .medium : .regular))
+                .foregroundStyle(foregroundColor)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(
+                    RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+                        .fill(backgroundColor)
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 6.5, style: .continuous))
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
@@ -123,14 +170,14 @@ struct HoverHotkeyRecorder: View {
     var body: some View {
         Button(action: action) {
             Text(isRecording ? "按下组合键…" : displayString)
-                .font(.system(size: 12, weight: .medium))
+                .font(.system(size: 13, weight: .medium))
                 .tracking(isRecording ? 0 : 0.4)
                 .foregroundStyle(isRecording || hovering ? Color.primary : Color.primary.opacity(0.88))
-                .frame(minWidth: 88)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
+                .frame(minWidth: 96)
+                .padding(.horizontal, 11)
+                .padding(.vertical, 5.5)
                 .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
                         .fill(
                             isRecording
                                 ? Color.primary.opacity(0.11)
@@ -138,7 +185,7 @@ struct HoverHotkeyRecorder: View {
                         )
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
                         .strokeBorder(
                             isRecording
                                 ? Color.primary.opacity(0.5)
@@ -146,7 +193,7 @@ struct HoverHotkeyRecorder: View {
                             lineWidth: isRecording ? 1.1 : 0.85
                         )
                 )
-                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
@@ -164,7 +211,7 @@ struct HoverLinkButton: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 11, weight: .medium))
+                .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(.primary)
                 .underline(!hovering)
                 .padding(.horizontal, 5)
