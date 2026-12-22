@@ -66,10 +66,37 @@ struct CueCoreTests {
 
         var settings = storage.loadSettings()
         #expect(settings.hotkey == .optionSpace)
+        #expect(settings.captureHotkey == .optionShiftC)
         settings.hotkey = .commandShiftP
+        settings.captureHotkey = .optionShiftS
         settings.restoreClipboard = false
         try storage.saveSettings(settings)
         #expect(storage.loadSettings() == settings)
+    }
+
+    @Test func `legacy settings JSON without captureHotkey decodes with default`() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("CueLegacySettingsTests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        let storage = PromptStorage(directoryURL: tempDir)
+        let legacyJSON = """
+        {
+          "autoPaste": false,
+          "hotkey": { "keyCode": 35, "modifiers": 9 },
+          "restoreClipboard": false,
+          "restoreDelayMs": 500
+        }
+        """
+        try Data(legacyJSON.utf8).write(to: storage.settingsURL)
+
+        let loaded = storage.loadSettings()
+        #expect(loaded.hotkey == .commandShiftP)
+        #expect(loaded.captureHotkey == .optionShiftC)
+        #expect(loaded.autoPaste == false)
+        #expect(loaded.restoreClipboard == false)
+        #expect(loaded.restoreDelayMs == 500)
     }
 
     @Test func `storage imports simplified JSON format`() throws {
@@ -92,7 +119,11 @@ struct CueCoreTests {
         (HotkeySpec.optionSpace, "⌥ Space"),
         (HotkeySpec.commandShiftP, "⇧⌘P"),
         (HotkeySpec.controlOptionP, "⌃⌥P"),
-        (HotkeySpec.optionP, "⌥P")
+        (HotkeySpec.optionP, "⌥P"),
+        (HotkeySpec.optionShiftC, "⌥⇧C"),
+        (HotkeySpec.optionShiftS, "⌥⇧S"),
+        (HotkeySpec.controlOptionC, "⌃⌥C"),
+        (HotkeySpec.optionC, "⌥C")
     ])
     func `hotkey display formatting matches macOS conventions`(spec: HotkeySpec, expected: String) {
         #expect(spec.displayString == expected)

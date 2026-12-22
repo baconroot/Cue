@@ -12,7 +12,7 @@ struct CueRootView: View {
                 PickerView(model: model)
             case .editor(let draft):
                 PromptEditorView(model: model, initialDraft: draft)
-                    .id(draft.editingID?.uuidString ?? "new-draft")
+                    .id(draft.draftID)
             case .settings:
                 SettingsView(model: model)
             }
@@ -64,22 +64,21 @@ struct PickerView: View {
             .frame(height: 24)
 
             if !model.searchQuery.isEmpty {
-                Button {
+                HoverIconButton(
+                    systemName: "xmark.circle.fill",
+                    helpText: "清空搜索",
+                    size: 24,
+                    iconSize: 13
+                ) {
                     model.searchQuery = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 13))
-                        .foregroundStyle(.tertiary)
                 }
-                .buttonStyle(.plain)
-                .help("清空搜索")
             }
 
             HStack(spacing: 2) {
-                IconActionButton(systemName: "plus", helpText: "新建 Prompt (⌘N)") {
+                HoverIconButton(systemName: "plus", helpText: "新建 Prompt (⌘N)", size: 28, iconSize: 13) {
                     model.openNewPromptEditor(prefillTitle: model.searchQuery)
                 }
-                IconActionButton(systemName: "gearshape", helpText: "设置 (⌘,)") {
+                HoverIconButton(systemName: "gearshape", helpText: "设置 (⌘,)", size: 28, iconSize: 13) {
                     model.openSettings()
                 }
             }
@@ -149,18 +148,14 @@ struct PickerView: View {
                 .font(.system(size: 13))
                 .foregroundStyle(.secondary)
 
-            Button {
+            let query = model.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+            HoverPillButton(
+                title: query.isEmpty ? "新建第一条 Prompt" : "新建「\(query)」",
+                fontSize: 12,
+                horizontalPadding: 10
+            ) {
                 model.openNewPromptEditor(prefillTitle: model.searchQuery)
-            } label: {
-                let query = model.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-                Text(query.isEmpty ? "新建第一条 Prompt" : "新建「\(query)」")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.primary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
             }
-            .buttonStyle(.plain)
         }
         .frame(maxWidth: .infinity, minHeight: 96)
         .padding(.vertical, 6)
@@ -186,13 +181,9 @@ struct PickerView: View {
                     Text("未开启辅助功能，点击暂为复制")
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
-                    Button("去授权") {
+                    HoverLinkButton(title: "去授权") {
                         model.requestAccessibilityPermission()
                     }
-                    .buttonStyle(.plain)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.primary)
-                    .underline()
                 }
             } else {
                 Text("点击或 ↵ 填入  ·  ⇧ 仅复制  ·  ⌘E 编辑")
@@ -255,13 +246,20 @@ private struct PromptRowView: View {
 
             if isHovered {
                 HStack(spacing: 2) {
-                    RowMiniButton(
+                    HoverIconButton(
                         systemName: item.isPinned ? "pin.slash" : "pin",
-                        helpText: item.isPinned ? "取消置顶" : "置顶"
+                        helpText: item.isPinned ? "取消置顶" : "置顶",
+                        size: 24,
+                        iconSize: 11.5
                     ) {
                         onTogglePin()
                     }
-                    RowMiniButton(systemName: "pencil", helpText: "编辑 (⌘E)") {
+                    HoverIconButton(
+                        systemName: "pencil",
+                        helpText: "编辑 (⌘E)",
+                        size: 24,
+                        iconSize: 11.5
+                    ) {
                         onEdit()
                     }
                 }
@@ -297,51 +295,5 @@ private struct PromptRowView: View {
                     ? Color.primary.opacity(0.08)
                     : (isHovered ? Color.primary.opacity(0.04) : Color.clear)
             )
-    }
-}
-
-struct IconActionButton: View {
-    let systemName: String
-    let helpText: String
-    let action: () -> Void
-    @State private var hovering = false
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: systemName)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(hovering ? .primary : .secondary)
-                .frame(width: 28, height: 28)
-                .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(hovering ? Color.primary.opacity(0.07) : Color.clear)
-                )
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .help(helpText)
-    }
-}
-
-private struct RowMiniButton: View {
-    let systemName: String
-    let helpText: String
-    let action: () -> Void
-    @State private var hovering = false
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: systemName)
-                .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(hovering ? .primary : .secondary)
-                .frame(width: 24, height: 24)
-                .background(
-                    RoundedRectangle(cornerRadius: 5, style: .continuous)
-                        .fill(hovering ? Color.primary.opacity(0.09) : Color.clear)
-                )
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .help(helpText)
     }
 }

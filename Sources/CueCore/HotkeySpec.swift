@@ -36,17 +36,30 @@ public struct HotkeySpec: Hashable, Codable, Sendable {
         self.modifiers = modifiers
     }
 
-    // Standard ergonomic presets
+    // Standard ergonomic presets (toggle panel)
     public static let optionSpace    = HotkeySpec(keyCode: 49, modifiers: [.option])
     public static let commandShiftP  = HotkeySpec(keyCode: 35, modifiers: [.command, .shift])
     public static let controlOptionP = HotkeySpec(keyCode: 35, modifiers: [.control, .option])
     public static let optionP        = HotkeySpec(keyCode: 35, modifiers: [.option])
+
+    // Quick-capture selected text presets
+    public static let optionShiftC   = HotkeySpec(keyCode: 8, modifiers: [.option, .shift])
+    public static let optionShiftS   = HotkeySpec(keyCode: 1, modifiers: [.option, .shift])
+    public static let controlOptionC = HotkeySpec(keyCode: 8, modifiers: [.control, .option])
+    public static let optionC        = HotkeySpec(keyCode: 8, modifiers: [.option])
 
     public static let presets: [(label: String, spec: HotkeySpec)] = [
         ("⌥ Space", .optionSpace),
         ("⇧⌘P", .commandShiftP),
         ("⌃⌥P", .controlOptionP),
         ("⌥P", .optionP)
+    ]
+
+    public static let capturePresets: [(label: String, spec: HotkeySpec)] = [
+        ("⌥⇧C", .optionShiftC),
+        ("⌥⇧S", .optionShiftS),
+        ("⌃⌥C", .controlOptionC),
+        ("⌥C", .optionC)
     ]
 
     public var displayString: String {

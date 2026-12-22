@@ -12,11 +12,19 @@ enum PasteOutcome: Equatable {
     case copiedNeedsAccessibility
 }
 
+enum SelectionCaptureOutcome: Equatable {
+    case captured(String)
+    case noSelection
+    case needsAccessibility
+}
+
 /// Inserts selected prompt text into the previously active application's input field
-/// via full clipboard snapshot + focus restoration + isolated CGEvent Cmd+V + delayed clipboard restore.
+/// and captures currently selected text from any foreground application without polluting the clipboard.
 final class PasteEngine {
-    private struct ClipboardSnapshot {
-        let items: [[NSPasteboard.PasteboardType: Data]]
+    private enum ClipboardBackup {
+        case empty
+        case items([[NSPasteboard.PasteboardType: Data]])
+        case skippedTooLarge
     }
 
     private var restoreTask: Task<Void, Never>?
@@ -66,7 +74,7 @@ final class PasteEngine {
             return .copiedNeedsAccessibility
         }
 
-        let snapshot = settings.restoreClipboard ? captureSnapshot(from: pasteboard) : nil
+        let backup: ClipboardBackup? = settings.restoreClipboard ? captureBackup(from: pasteboard) : nil
         let writtenChangeCount = writeText(text, to: pasteboard)
 
         dismissPanel()
@@ -81,13 +89,13 @@ final class PasteEngine {
         // Wait briefly for key window focus to settle in native, browser, and Electron apps.
         try? await Task.sleep(for: .milliseconds(50))
 
-        let posted = synthesizeCommandV()
+        let posted = synthesizeCommandKey(0x09) // kVK_ANSI_V
         if !posted {
             pasteLogger.error("CGEvent Cmd+V synthesis returned false; keeping text on clipboard")
             return .copiedOnly
         }
 
-        if let snapshot {
+        if let backup {
             let delayMs = max(200, settings.restoreDelayMs)
             restoreTask = Task { [weak self] in
                 try? await Task.sleep(for: .milliseconds(delayMs))
@@ -97,11 +105,65 @@ final class PasteEngine {
                     pasteLogger.debug("Skipping clipboard restore because user modified clipboard")
                     return
                 }
-                self.restoreSnapshot(snapshot, to: pb)
+                self.restoreBackup(backup, to: pb)
             }
         }
 
         return .pasted
+    }
+
+    /// Captures the currently selected text from the active foreground application.
+    /// Uses silent Cmd+C + immediate clipboard restore (preserving multi-paragraph web/Electron selections),
+    /// with Accessibility `kAXSelectedTextAttribute` as fallback.
+    func captureSelectedText() async -> SelectionCaptureOutcome {
+        guard Self.isAccessibilityTrusted else {
+            return .needsAccessibility
+        }
+
+        // Prevent a delayed paste restore from racing with capture.
+        restoreTask?.cancel()
+        restoreTask = nil
+
+        let pasteboard = NSPasteboard.general
+        let backup = captureBackup(from: pasteboard)
+        let initialChangeCount = pasteboard.changeCount
+
+        // Wait briefly for the user to release the capture hotkey's modifier keys so they don't bleed into Cmd+C.
+        await waitForPhysicalModifiersRelease(maxWaitMs: 260)
+
+        var capturedText: String?
+        var clipboardChanged = false
+
+        if synthesizeCommandKey(0x08) { // kVK_ANSI_C
+            let pollStepMs = 15
+            var waited = 0
+            while waited < 260 {
+                try? await Task.sleep(for: .milliseconds(pollStepMs))
+                waited += pollStepMs
+                if pasteboard.changeCount != initialChangeCount {
+                    clipboardChanged = true
+                    if let text = pasteboard.string(forType: .string),
+                       !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        capturedText = text
+                        break
+                    }
+                }
+            }
+        }
+
+        if clipboardChanged {
+            restoreBackup(backup, to: pasteboard)
+        }
+
+        if let capturedText {
+            return .captured(capturedText)
+        }
+
+        if let axText = readSelectedTextViaAccessibility() {
+            return .captured(axText)
+        }
+
+        return .noSelection
     }
 
     @discardableResult
@@ -111,9 +173,9 @@ final class PasteEngine {
         return pasteboard.changeCount
     }
 
-    private func captureSnapshot(from pasteboard: NSPasteboard) -> ClipboardSnapshot? {
+    private func captureBackup(from pasteboard: NSPasteboard) -> ClipboardBackup {
         guard let pbItems = pasteboard.pasteboardItems, !pbItems.isEmpty else {
-            return nil
+            return .empty
         }
 
         var capturedItems: [[NSPasteboard.PasteboardType: Data]] = []
@@ -129,7 +191,7 @@ final class PasteEngine {
                 if let data = item.data(forType: type) {
                     totalBytes += data.count
                     if totalBytes > Self.maxItemBytes {
-                        return nil
+                        return .skippedTooLarge
                     }
                     typeMap[type] = data
                 }
@@ -139,26 +201,46 @@ final class PasteEngine {
             }
         }
 
-        return capturedItems.isEmpty ? nil : ClipboardSnapshot(items: capturedItems)
+        return capturedItems.isEmpty ? .empty : .items(capturedItems)
     }
 
-    private func restoreSnapshot(_ snapshot: ClipboardSnapshot, to pasteboard: NSPasteboard) {
-        pasteboard.clearContents()
-        let newItems: [NSPasteboardItem] = snapshot.items.map { typeMap in
-            let item = NSPasteboardItem()
-            for (type, data) in typeMap {
-                item.setData(data, forType: type)
+    private func restoreBackup(_ backup: ClipboardBackup, to pasteboard: NSPasteboard) {
+        switch backup {
+        case .empty:
+            pasteboard.clearContents()
+        case .items(let items):
+            pasteboard.clearContents()
+            let newItems: [NSPasteboardItem] = items.map { typeMap in
+                let item = NSPasteboardItem()
+                for (type, data) in typeMap {
+                    item.setData(data, forType: type)
+                }
+                return item
             }
-            return item
+            pasteboard.writeObjects(newItems)
+        case .skippedTooLarge:
+            break
         }
-        pasteboard.writeObjects(newItems)
     }
 
-    private func synthesizeCommandV() -> Bool {
-        // Use .privateState so physically held modifier keys (like Option from hotkey) don't bleed into Cmd+V.
+    private func waitForPhysicalModifiersRelease(maxWaitMs: Int) async {
+        let tracked: NSEvent.ModifierFlags = [.option, .shift, .control, .command]
+        let stepMs = 12
+        var waited = 0
+        while waited < maxWaitMs {
+            if NSEvent.modifierFlags.intersection(tracked).isEmpty {
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(stepMs))
+            waited += stepMs
+        }
+    }
+
+    private func synthesizeCommandKey(_ virtualKey: CGKeyCode) -> Bool {
+        // Use .privateState so physically held modifier keys don't bleed into Cmd+C / Cmd+V.
         guard let source = CGEventSource(stateID: .privateState),
-              let keyDown = CGEvent(keyboardEventSource: source, virtualKey: 0x09, keyDown: true),
-              let keyUp = CGEvent(keyboardEventSource: source, virtualKey: 0x09, keyDown: false) else {
+              let keyDown = CGEvent(keyboardEventSource: source, virtualKey: virtualKey, keyDown: true),
+              let keyUp = CGEvent(keyboardEventSource: source, virtualKey: virtualKey, keyDown: false) else {
             return false
         }
 
@@ -167,5 +249,53 @@ final class PasteEngine {
         keyDown.post(tap: .cghidEventTap)
         keyUp.post(tap: .cghidEventTap)
         return true
+    }
+
+    private func readSelectedTextViaAccessibility() -> String? {
+        let systemWide = AXUIElementCreateSystemWide()
+        var focusedRef: CFTypeRef?
+        let focusStatus = AXUIElementCopyAttributeValue(
+            systemWide,
+            kAXFocusedUIElementAttribute as CFString,
+            &focusedRef
+        )
+        guard focusStatus == .success, let focusedRef,
+              CFGetTypeID(focusedRef) == AXUIElementGetTypeID() else {
+            return nil
+        }
+
+        let element = unsafeDowncast(focusedRef as AnyObject, to: AXUIElement.self)
+
+        var selectedRef: CFTypeRef?
+        if AXUIElementCopyAttributeValue(
+            element,
+            kAXSelectedTextAttribute as CFString,
+            &selectedRef
+        ) == .success,
+           let text = selectedRef as? String,
+           !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return text
+        }
+
+        var rangeRef: CFTypeRef?
+        if AXUIElementCopyAttributeValue(
+            element,
+            kAXSelectedTextRangeAttribute as CFString,
+            &rangeRef
+        ) == .success, let rangeRef {
+            var rangeTextRef: CFTypeRef?
+            if AXUIElementCopyParameterizedAttributeValue(
+                element,
+                kAXStringForRangeParameterizedAttribute as CFString,
+                rangeRef,
+                &rangeTextRef
+            ) == .success,
+               let text = rangeTextRef as? String,
+               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return text
+            }
+        }
+
+        return nil
     }
 }

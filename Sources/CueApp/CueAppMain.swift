@@ -33,7 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        appModel?.hotkeyManager.unregister()
+        appModel?.hotkeyManager.unregisterAll()
     }
 
     /// Standard hidden Edit menu so Cmd+C/V/X/A/Z work inside NSTextField & NSTextView
@@ -99,10 +99,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func showStatusMenu(from button: NSStatusBarButton) {
         let menu = NSMenu()
         let hotkeyLabel = appModel?.settings.hotkey.displayString ?? "⌥ Space"
+        let captureLabel = appModel?.settings.captureHotkey.displayString ?? "⌥⇧C"
 
         let openItem = NSMenuItem(title: "打开 Cue（\(hotkeyLabel)）", action: #selector(menuOpenPicker), keyEquivalent: "")
         openItem.target = self
         menu.addItem(openItem)
+
+        let captureItem = NSMenuItem(title: "收藏选中文字（\(captureLabel)）", action: #selector(menuCaptureSelection), keyEquivalent: "")
+        captureItem.target = self
+        menu.addItem(captureItem)
 
         let newItem = NSMenuItem(title: "新建 Prompt…", action: #selector(menuNewPrompt), keyEquivalent: "")
         newItem.target = self
@@ -127,14 +132,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         appModel?.showPanel(in: .picker)
     }
 
+    @objc private func menuCaptureSelection() {
+        appModel?.captureSelectedTextAndOpenEditor()
+    }
+
     @objc private func menuNewPrompt() {
-        appModel?.showPanel()
-        appModel?.openNewPromptEditor()
+        appModel?.showPanel(
+            in: .editor(EditorDraft(editingID: nil, title: "", content: "", isPinned: false))
+        )
     }
 
     @objc private func menuOpenSettings() {
-        appModel?.showPanel()
-        appModel?.openSettings()
+        appModel?.showPanel(in: .settings)
     }
 
     @objc private func menuQuit() {

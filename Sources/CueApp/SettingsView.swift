@@ -12,7 +12,22 @@ struct SettingsView: View {
 
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 18) {
-                    hotkeySection
+                    hotkeyPickerSection(
+                        title: "全局呼出快捷键",
+                        subtitle: nil,
+                        action: .togglePanel,
+                        currentSpec: model.settings.hotkey,
+                        presets: HotkeySpec.presets
+                    )
+
+                    hotkeyPickerSection(
+                        title: "划词快速收藏",
+                        subtitle: "选中任意文字后按下，自动带入正文，起个标题即可存入",
+                        action: .captureSelection,
+                        currentSpec: model.settings.captureHotkey,
+                        presets: HotkeySpec.capturePresets
+                    )
+
                     behaviorSection
                     permissionSection
                     dataSection
@@ -23,9 +38,12 @@ struct SettingsView: View {
             if let notice = model.notice {
                 hairlineDivider
                 HStack(spacing: 6) {
+                    Circle()
+                        .fill(notice.kind == .warning ? Color.orange.opacity(0.85) : Color.secondary)
+                        .frame(width: 6, height: 6)
                     Text(notice.message)
                         .font(.system(size: 11.5))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(notice.kind == .warning ? .orange : .secondary)
                     Spacer()
                 }
                 .padding(.horizontal, 16)
@@ -41,18 +59,9 @@ struct SettingsView: View {
 
     private var headerBar: some View {
         HStack {
-            Button {
+            HoverBackButton(title: "返回") {
                 model.returnToPicker()
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 11.5, weight: .semibold))
-                    Text("返回")
-                        .font(.system(size: 12.5, weight: .medium))
-                }
-                .foregroundStyle(.secondary)
             }
-            .buttonStyle(.plain)
 
             Spacer()
 
@@ -65,62 +74,61 @@ struct SettingsView: View {
             Text("Esc")
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundStyle(.tertiary)
-                .frame(width: 42, alignment: .trailing)
+                .frame(width: 48, alignment: .trailing)
         }
-        .padding(.horizontal, 14)
+        .padding(.leading, 7)
+        .padding(.trailing, 14)
         .frame(height: 44)
     }
 
-    private var hotkeySection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            sectionTitle("全局呼出快捷键")
+    private func hotkeyPickerSection(
+        title: String,
+        subtitle: String?,
+        action: HotkeyAction,
+        currentSpec: HotkeySpec,
+        presets: [(label: String, spec: HotkeySpec)]
+    ) -> some View {
+        let isRecordingThis = model.recordingHotkeyTarget == action
+
+        return VStack(alignment: .leading, spacing: 7) {
+            VStack(alignment: .leading, spacing: 2) {
+                sectionTitle(title)
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.tertiary)
+                }
+            }
 
             HStack(spacing: 6) {
-                ForEach(HotkeySpec.presets, id: \.spec) { preset in
-                    let active = !model.isRecordingHotkey && model.settings.hotkey == preset.spec
-                    Button {
-                        model.updateHotkey(preset.spec)
-                    } label: {
-                        Text(preset.label)
-                            .font(.system(size: 12, weight: .medium))
-                            .tracking(0.4)
-                            .foregroundStyle(active ? Color(nsColor: .controlBackgroundColor) : .primary)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .background(
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .fill(active ? Color.primary.opacity(0.86) : Color.primary.opacity(0.06))
-                            )
+                ForEach(presets, id: \.spec) { preset in
+                    let active = !isRecordingThis && currentSpec == preset.spec
+                    HoverPillButton(
+                        title: preset.label,
+                        isActive: active,
+                        fontSize: 12,
+                        horizontalPadding: 10,
+                        tracking: 0.4
+                    ) {
+                        model.updateHotkey(preset.spec, for: action)
                     }
-                    .buttonStyle(.plain)
                 }
 
                 Spacer(minLength: 4)
 
-                Button {
-                    if model.isRecordingHotkey {
+                HoverOutlineButton(
+                    title: isRecordingThis ? "请按下组合键…" : "自定义 (\(currentSpec.displayString))",
+                    isActive: isRecordingThis
+                ) {
+                    if isRecordingThis {
                         model.stopHotkeyRecordingIfNeeded()
                     } else {
-                        model.beginHotkeyRecording()
+                        model.beginHotkeyRecording(for: action)
                     }
-                } label: {
-                    Text(model.isRecordingHotkey ? "请按下组合键…" : "自定义 (\(model.settings.hotkey.displayString))")
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(model.isRecordingHotkey ? .primary : .secondary)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 5)
-                        .background(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .strokeBorder(
-                                    model.isRecordingHotkey ? Color.primary.opacity(0.45) : Color.primary.opacity(0.14),
-                                    lineWidth: 0.9
-                                )
-                        )
                 }
-                .buttonStyle(.plain)
             }
 
-            if model.hotkeyRegistrationFailed {
+            if model.failedHotkeyActions.contains(action) {
                 Text("当前快捷键可能与其他应用冲突，请换一个组合键。")
                     .font(.system(size: 11))
                     .foregroundStyle(.orange)
@@ -178,7 +186,11 @@ struct SettingsView: View {
                     Circle()
                         .fill(model.isAccessibilityTrusted ? Color.green.opacity(0.85) : Color.orange.opacity(0.85))
                         .frame(width: 7, height: 7)
-                    Text(model.isAccessibilityTrusted ? "辅助功能已授权（支持自动填入）" : "辅助功能未授权（当前仅复制）")
+                    Text(
+                        model.isAccessibilityTrusted
+                            ? "辅助功能已授权（支持自动填入与划词收藏）"
+                            : "辅助功能未授权（自动填入和划词收藏不可用）"
+                    )
                         .font(.system(size: 12.5))
                         .foregroundStyle(.primary)
                 }
@@ -199,12 +211,11 @@ struct SettingsView: View {
 
     private var dataSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            sectionTitle("本地数据（内置存储）")
+            sectionTitle("数据")
 
             HStack(spacing: 8) {
                 subtleButton("导入 JSON") { model.importPrompts() }
                 subtleButton("导出 JSON") { model.exportPrompts() }
-                subtleButton("在访达中显示") { model.revealDataDirectory() }
                 Spacer()
                 Text("共 \(model.prompts.count) 条")
                     .font(.system(size: 11.5))
@@ -239,18 +250,7 @@ struct SettingsView: View {
     }
 
     private func subtleButton(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(.primary)
-                .padding(.horizontal, 9)
-                .padding(.vertical, 5)
-                .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(Color.primary.opacity(0.065))
-                )
-        }
-        .buttonStyle(.plain)
+        HoverPillButton(title: title, action: action)
     }
 
     private var hairlineDivider: some View {
@@ -265,6 +265,7 @@ private struct CueSwitch: View {
     @Binding var isOn: Bool
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hovering = false
 
     private let trackWidth: CGFloat = 34
     private let trackHeight: CGFloat = 20
@@ -272,9 +273,13 @@ private struct CueSwitch: View {
 
     private var trackColor: Color {
         if isOn {
-            colorScheme == .dark ? Color.white.opacity(0.88) : Color.black.opacity(0.82)
+            colorScheme == .dark
+                ? Color.white.opacity(hovering ? 0.96 : 0.88)
+                : Color.black.opacity(hovering ? 0.92 : 0.82)
         } else {
-            colorScheme == .dark ? Color.white.opacity(0.18) : Color.black.opacity(0.15)
+            colorScheme == .dark
+                ? Color.white.opacity(hovering ? 0.26 : 0.18)
+                : Color.black.opacity(hovering ? 0.22 : 0.15)
         }
     }
 
@@ -314,6 +319,8 @@ private struct CueSwitch: View {
             .contentShape(Capsule(style: .continuous))
         }
         .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.11), value: hovering)
         .accessibilityLabel(isOn ? "已开启" : "已关闭")
         .accessibilityAddTraits(.isButton)
     }

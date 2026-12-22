@@ -9,12 +9,30 @@ import os
 private let appLogger = Logger(subsystem: "com.cue.promptlauncher", category: "AppModel")
 
 struct EditorDraft: Equatable {
+    let draftID: UUID
     let editingID: UUID?
     var title: String
     var content: String
     var isPinned: Bool
+    let openedFromCapture: Bool
 
     var isNew: Bool { editingID == nil }
+
+    init(
+        draftID: UUID = UUID(),
+        editingID: UUID?,
+        title: String,
+        content: String,
+        isPinned: Bool,
+        openedFromCapture: Bool = false
+    ) {
+        self.draftID = draftID
+        self.editingID = editingID
+        self.title = title
+        self.content = content
+        self.isPinned = isPinned
+        self.openedFromCapture = openedFromCapture
+    }
 }
 
 enum PanelMode: Equatable {
@@ -54,10 +72,12 @@ final class AppModel {
     }
     var isAccessibilityTrusted: Bool = PasteEngine.isAccessibilityTrusted
     var notice: InlineNotice?
-    var hotkeyRegistrationFailed: Bool = false
-    var isRecordingHotkey: Bool = false
+    var failedHotkeyActions: Set<HotkeyAction> = []
+    var recordingHotkeyTarget: HotkeyAction?
     /// Monotonically incremented whenever the search box should regain first responder.
     var focusSearchToken: Int = 0
+    /// Monotonically incremented whenever the editor title box should regain first responder.
+    var focusEditorTitleToken: Int = 0
 
     let storage: PromptStorage
     let hotkeyManager: HotkeyManager
@@ -65,6 +85,12 @@ final class AppModel {
     weak var panelController: PanelController?
 
     private var noticeTask: Task<Void, Never>?
+    private var quickCaptureCloseTask: Task<Void, Never>?
+    private var isCapturingSelection: Bool = false
+
+    var isRecordingHotkey: Bool {
+        recordingHotkeyTarget != nil
+    }
 
     var filteredPrompts: [PromptItem] {
         PromptSearch.filter(prompts, query: searchQuery)
@@ -105,7 +131,7 @@ final class AppModel {
         self.panelController = controller
 
         controller.onWillShow = { [weak self] in
-            self?.prepareForShow()
+            self?.prepareForShow(targetMode: .picker)
         }
 
         controller.onDidHide = { [weak self] in
@@ -120,29 +146,93 @@ final class AppModel {
             self?.handleLocalKeyDown(event) ?? event
         }
 
-        registerActiveHotkey()
+        registerActiveHotkeys()
     }
 
     func togglePanel() {
+        cancelPendingQuickCaptureClose()
         panelController?.toggle()
     }
 
     func showPanel(in targetMode: PanelMode? = nil) {
-        if let targetMode {
-            mode = targetMode
-        }
+        cancelPendingQuickCaptureClose()
+        let destination = targetMode ?? .picker
+
         if panelController?.isVisible == true {
-            syncPanelHeight()
+            prepareForShow(targetMode: destination)
         } else {
-            panelController?.show()
-            if let targetMode {
-                mode = targetMode
+            panelController?.show { [weak self] in
+                self?.prepareForShow(targetMode: destination)
             }
         }
     }
 
     func hidePanel() {
+        cancelPendingQuickCaptureClose()
         panelController?.hide()
+    }
+
+    // MARK: - Selection Capture
+
+    func captureSelectedTextAndOpenEditor() {
+        guard !isCapturingSelection else { return }
+        cancelPendingQuickCaptureClose()
+        isCapturingSelection = true
+
+        Task { [weak self] in
+            guard let self else { return }
+            defer { self.isCapturingSelection = false }
+
+            // If Cue is already open, check for selected text inside Cue first;
+            // otherwise hide Cue so the foreground app can respond to Cmd+C cleanly.
+            if let panelController = self.panelController, panelController.isVisible {
+                if let textView = panelController.panel.firstResponder as? NSTextView {
+                    let range = textView.selectedRange()
+                    let fullText = textView.string as NSString
+                    if range.length > 0, range.location + range.length <= fullText.length {
+                        let localSelected = fullText.substring(with: range)
+                        if !localSelected.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            self.presentQuickCaptureDraft(content: localSelected)
+                            return
+                        }
+                    }
+                }
+
+                let previousApp = panelController.previousApplication
+                panelController.hide()
+                if let previousApp, !previousApp.isTerminated {
+                    previousApp.activate()
+                }
+                try? await Task.sleep(for: .milliseconds(60))
+            }
+
+            let outcome = await self.pasteEngine.captureSelectedText()
+            self.refreshAccessibilityStatus()
+
+            switch outcome {
+            case .captured(let text):
+                self.presentQuickCaptureDraft(content: text)
+            case .noSelection:
+                self.presentQuickCaptureDraft(content: "")
+                self.showNotice("未检测到选中文字，可直接输入正文", kind: .info)
+            case .needsAccessibility:
+                self.isAccessibilityTrusted = false
+                self.showPanel(in: .settings)
+                self.showNotice("划词收藏需要先开启辅助功能权限", kind: .warning)
+            }
+        }
+    }
+
+    private func presentQuickCaptureDraft(content: String) {
+        let draft = EditorDraft(
+            editingID: nil,
+            title: "",
+            content: content,
+            isPinned: false,
+            openedFromCapture: true
+        )
+        showPanel(in: .editor(draft))
+        focusEditorTitleToken &+= 1
     }
 
     // MARK: - Selection & Execution
@@ -207,9 +297,17 @@ final class AppModel {
 
     // MARK: - CRUD
 
-    func openNewPromptEditor(prefillTitle: String? = nil) {
+    func openNewPromptEditor(prefillTitle: String? = nil, prefillContent: String = "") {
         let initialTitle = prefillTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        mode = .editor(EditorDraft(editingID: nil, title: initialTitle, content: "", isPinned: false))
+        mode = .editor(
+            EditorDraft(
+                editingID: nil,
+                title: initialTitle,
+                content: prefillContent,
+                isPinned: false
+            )
+        )
+        focusEditorTitleToken &+= 1
     }
 
     func openEditor(for prompt: PromptItem) {
@@ -221,6 +319,7 @@ final class AppModel {
                 isPinned: prompt.isPinned
             )
         )
+        focusEditorTitleToken &+= 1
     }
 
     func openSettings() {
@@ -229,6 +328,7 @@ final class AppModel {
     }
 
     func returnToPicker() {
+        cancelPendingQuickCaptureClose()
         stopHotkeyRecordingIfNeeded()
         mode = .picker
     }
@@ -267,7 +367,17 @@ final class AppModel {
         }
 
         persistPrompts()
-        mode = .picker
+
+        if draft.openedFromCapture {
+            cancelPendingQuickCaptureClose()
+            quickCaptureCloseTask = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(450))
+                guard !Task.isCancelled, let self else { return }
+                self.panelController?.hide()
+            }
+        } else {
+            mode = .picker
+        }
         return true
     }
 
@@ -291,22 +401,38 @@ final class AppModel {
 
     // MARK: - Settings & Permissions
 
-    func updateHotkey(_ spec: HotkeySpec) {
-        isRecordingHotkey = false
-        settings.hotkey = spec
+    func updateHotkey(_ spec: HotkeySpec, for action: HotkeyAction) {
+        if action == .togglePanel, spec == settings.captureHotkey {
+            stopHotkeyRecordingIfNeeded()
+            showNotice("呼出快捷键与划词收藏快捷键不能相同", kind: .warning)
+            return
+        }
+        if action == .captureSelection, spec == settings.hotkey {
+            stopHotkeyRecordingIfNeeded()
+            showNotice("划词收藏快捷键与呼出快捷键不能相同", kind: .warning)
+            return
+        }
+
+        recordingHotkeyTarget = nil
+        switch action {
+        case .togglePanel:
+            settings.hotkey = spec
+        case .captureSelection:
+            settings.captureHotkey = spec
+        }
         persistSettings()
-        registerActiveHotkey()
+        registerActiveHotkeys()
     }
 
-    func beginHotkeyRecording() {
-        isRecordingHotkey = true
-        hotkeyManager.suspend()
+    func beginHotkeyRecording(for action: HotkeyAction) {
+        recordingHotkeyTarget = action
+        hotkeyManager.suspendAll()
     }
 
     func stopHotkeyRecordingIfNeeded() {
-        guard isRecordingHotkey else { return }
-        isRecordingHotkey = false
-        _ = hotkeyManager.resume()
+        guard recordingHotkeyTarget != nil else { return }
+        recordingHotkeyTarget = nil
+        failedHotkeyActions = hotkeyManager.resumeAll()
     }
 
     func setAutoPaste(_ enabled: Bool) {
@@ -342,10 +468,6 @@ final class AppModel {
 
     func requestAccessibilityPermission() {
         PasteEngine.requestAccessibilityPermission(openSettings: true)
-    }
-
-    func revealDataDirectory() {
-        NSWorkspace.shared.activateFileViewerSelecting([storage.promptsURL])
     }
 
     func exportPrompts() {
@@ -414,30 +536,12 @@ final class AppModel {
         case .editor:
             targetHeight = 388
         case .settings:
-            targetHeight = 372
+            targetHeight = 448
         }
         panelController.updateHeight(targetHeight)
     }
 
-    private func prepareForShow() {
-        refreshAccessibilityStatus()
-        searchQuery = ""
-        mode = .picker
-        hoveredPromptID = nil
-        reconcileSelection()
-        syncPanelHeight()
-        focusSearchToken &+= 1
-    }
-
-    private func handlePanelDidHide() {
-        stopHotkeyRecordingIfNeeded()
-        hoveredPromptID = nil
-        if mode != .picker {
-            mode = .picker
-        }
-    }
-
-    private func handleEscape() {
+    func handleEscape() {
         if isRecordingHotkey {
             stopHotkeyRecordingIfNeeded()
             return
@@ -445,14 +549,54 @@ final class AppModel {
         switch mode {
         case .picker:
             hidePanel()
-        case .editor, .settings:
+        case .editor(let draft):
+            if draft.openedFromCapture {
+                hidePanel()
+            } else {
+                returnToPicker()
+            }
+        case .settings:
             returnToPicker()
         }
     }
 
+    private func prepareForShow(targetMode: PanelMode) {
+        cancelPendingQuickCaptureClose()
+        refreshAccessibilityStatus()
+        hoveredPromptID = nil
+        if case .picker = targetMode {
+            searchQuery = ""
+        }
+        mode = targetMode
+        reconcileSelection()
+        syncPanelHeight()
+        switch targetMode {
+        case .picker:
+            focusSearchToken &+= 1
+        case .editor:
+            focusEditorTitleToken &+= 1
+        case .settings:
+            break
+        }
+    }
+
+    private func handlePanelDidHide() {
+        cancelPendingQuickCaptureClose()
+        stopHotkeyRecordingIfNeeded()
+        hoveredPromptID = nil
+        if mode != .picker {
+            mode = .picker
+        }
+    }
+
+    private func cancelPendingQuickCaptureClose() {
+        quickCaptureCloseTask?.cancel()
+        quickCaptureCloseTask = nil
+    }
+
     private func handleLocalKeyDown(_ event: NSEvent) -> NSEvent? {
         // 1. Hotkey recording mode captures any key combo with at least one modifier.
-        if isRecordingHotkey {
+        if let target = recordingHotkeyTarget {
             if event.keyCode == 53 { // Escape cancels recording
                 stopHotkeyRecordingIfNeeded()
                 return nil
@@ -463,7 +607,7 @@ final class AppModel {
             let modifierOnlyKeyCodes: Set<UInt16> = [54, 55, 56, 57, 58, 59, 60, 61, 62, 63]
             guard !modifierOnlyKeyCodes.contains(event.keyCode) else { return nil }
 
-            updateHotkey(HotkeySpec(keyCode: UInt32(event.keyCode), modifiers: modifiers))
+            updateHotkey(HotkeySpec(keyCode: UInt32(event.keyCode), modifiers: modifiers), for: target)
             return nil
         }
 
@@ -521,11 +665,22 @@ final class AppModel {
         return result
     }
 
-    private func registerActiveHotkey() {
-        let ok = hotkeyManager.register(settings.hotkey) { [weak self] in
+    private func registerActiveHotkeys() {
+        var failed: Set<HotkeyAction> = []
+
+        if !hotkeyManager.register(settings.hotkey, for: .togglePanel, handler: { [weak self] in
             self?.togglePanel()
+        }) {
+            failed.insert(.togglePanel)
         }
-        hotkeyRegistrationFailed = !ok
+
+        if !hotkeyManager.register(settings.captureHotkey, for: .captureSelection, handler: { [weak self] in
+            self?.captureSelectedTextAndOpenEditor()
+        }) {
+            failed.insert(.captureSelection)
+        }
+
+        failedHotkeyActions = failed
     }
 
     private func loadPrompts() {

@@ -18,8 +18,11 @@ struct SearchTextField: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> NSTextField {
-        let field = NSTextField(string: text)
+        let field = CommitAwareTitleField(string: text)
         field.delegate = context.coordinator
+        field.onCommandReturn = { [weak coordinator = context.coordinator] in
+            coordinator?.parent.onSubmit(true)
+        }
         field.isBordered = false
         field.isBezeled = false
         field.drawsBackground = false
@@ -48,12 +51,16 @@ struct SearchTextField: NSViewRepresentable {
 
         if context.coordinator.lastFocusToken != focusToken {
             context.coordinator.lastFocusToken = focusToken
-            DispatchQueue.main.async {
-                guard let window = nsView.window, window.isVisible else { return }
-                window.makeFirstResponder(nsView)
-                if let editor = window.fieldEditor(false, for: nsView) as? NSTextView {
-                    editor.selectedRange = NSRange(location: nsView.stringValue.utf16.count, length: 0)
-                }
+            focusField(nsView)
+        }
+    }
+
+    private func focusField(_ nsView: NSTextField) {
+        DispatchQueue.main.async {
+            guard let window = nsView.window, window.isVisible else { return }
+            window.makeFirstResponder(nsView)
+            if let editor = window.fieldEditor(false, for: nsView) as? NSTextView {
+                editor.selectedRange = NSRange(location: nsView.stringValue.utf16.count, length: 0)
             }
         }
     }
@@ -102,12 +109,130 @@ struct SearchTextField: NSViewRepresentable {
     }
 }
 
+/// Borderless native NSTextField for the prompt editor title:
+/// - Deterministically claims focus inside non-activating NSPanel on quick-capture open.
+/// - Respects IME composition before handling Return / Cmd+Return / Tab / Escape.
+struct TitleTextField: NSViewRepresentable {
+    @Binding var text: String
+    let placeholder: String
+    let focusToken: Int
+    let onSubmit: (_ commandPressed: Bool) -> Void
+    let onTab: () -> Void
+    let onCancel: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(parent: self)
+    }
+
+    func makeNSView(context: Context) -> NSTextField {
+        let field = CommitAwareTitleField(string: text)
+        field.delegate = context.coordinator
+        field.onCommandReturn = { [weak coordinator = context.coordinator] in
+            coordinator?.parent.onSubmit(true)
+        }
+        field.isBordered = false
+        field.isBezeled = false
+        field.drawsBackground = false
+        field.focusRingType = .none
+        field.font = .systemFont(ofSize: 14, weight: .medium)
+        field.textColor = .labelColor
+        field.lineBreakMode = .byTruncatingTail
+        field.usesSingleLineMode = true
+        field.cell?.isScrollable = true
+        field.cell?.wraps = false
+        applyPlaceholder(placeholder, to: field)
+        return field
+    }
+
+    func updateNSView(_ nsView: NSTextField, context: Context) {
+        context.coordinator.parent = self
+        if nsView.stringValue != text {
+            nsView.stringValue = text
+        }
+        if context.coordinator.lastPlaceholder != placeholder {
+            context.coordinator.lastPlaceholder = placeholder
+            applyPlaceholder(placeholder, to: nsView)
+        }
+
+        if context.coordinator.lastFocusToken != focusToken {
+            context.coordinator.lastFocusToken = focusToken
+            focusField(nsView, retriesRemaining: 2)
+        }
+    }
+
+    private func applyPlaceholder(_ placeholder: String, to field: NSTextField) {
+        field.placeholderAttributedString = NSAttributedString(
+            string: placeholder,
+            attributes: [
+                .foregroundColor: NSColor.tertiaryLabelColor,
+                .font: NSFont.systemFont(ofSize: 14, weight: .regular)
+            ]
+        )
+    }
+
+    private func focusField(_ nsView: NSTextField, retriesRemaining: Int) {
+        DispatchQueue.main.async {
+            if let window = nsView.window, window.isVisible {
+                window.makeFirstResponder(nsView)
+                if let editor = window.fieldEditor(false, for: nsView) as? NSTextView {
+                    editor.selectedRange = NSRange(location: nsView.stringValue.utf16.count, length: 0)
+                }
+            } else if retriesRemaining > 0 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) {
+                    focusField(nsView, retriesRemaining: retriesRemaining - 1)
+                }
+            }
+        }
+    }
+
+    final class Coordinator: NSObject, NSTextFieldDelegate {
+        var parent: TitleTextField
+        var lastFocusToken: Int = -1
+        var lastPlaceholder: String = ""
+
+        init(parent: TitleTextField) {
+            self.parent = parent
+        }
+
+        func controlTextDidChange(_ obj: Notification) {
+            guard let field = obj.object as? NSTextField else { return }
+            if parent.text != field.stringValue {
+                parent.text = field.stringValue
+            }
+        }
+
+        func control(
+            _ control: NSControl,
+            textView: NSTextView,
+            doCommandBy commandSelector: Selector
+        ) -> Bool {
+            guard !textView.hasMarkedText() else { return false }
+
+            switch commandSelector {
+            case #selector(NSResponder.insertNewline(_:)):
+                let command = NSApp.currentEvent?.modifierFlags.contains(.command) == true
+                parent.onSubmit(command)
+                return true
+            case #selector(NSResponder.insertTab(_:)):
+                parent.onTab()
+                return true
+            case #selector(NSResponder.cancelOperation(_:)):
+                parent.onCancel()
+                return true
+            default:
+                return false
+            }
+        }
+    }
+}
+
 /// Native multi-line NSTextView tailored for prompt editing:
 /// - Disables smart quotes / smart dashes so code, JSON, and {{clipboard}} tokens stay literal.
 /// - Supports Cmd+Return to save immediately.
 struct PromptContentEditor: NSViewRepresentable {
     @Binding var text: String
     let placeholder: String
+    var focusToken: Int = 0
     let onCommitShortcut: () -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -148,6 +273,9 @@ struct PromptContentEditor: NSViewRepresentable {
         textView.placeholderText = placeholder
 
         scrollView.documentView = textView
+        if !text.isEmpty {
+            textView.scrollToBeginningOfDocument(nil)
+        }
         return scrollView
     }
 
@@ -158,10 +286,21 @@ struct PromptContentEditor: NSViewRepresentable {
             textView.string = text
             textView.needsDisplay = true
         }
+        if context.coordinator.lastFocusToken != focusToken {
+            context.coordinator.lastFocusToken = focusToken
+            if focusToken > 0 {
+                DispatchQueue.main.async {
+                    guard let window = textView.window, window.isVisible else { return }
+                    window.makeFirstResponder(textView)
+                    textView.selectedRange = NSRange(location: textView.string.utf16.count, length: 0)
+                }
+            }
+        }
     }
 
     final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: PromptContentEditor
+        var lastFocusToken: Int = 0
 
         init(parent: PromptContentEditor) {
             self.parent = parent
@@ -174,6 +313,19 @@ struct PromptContentEditor: NSViewRepresentable {
             }
             textView.needsDisplay = true
         }
+    }
+}
+
+private final class CommitAwareTitleField: NSTextField {
+    var onCommandReturn: (() -> Void)?
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if flags == .command, event.keyCode == 36 { // Cmd + Return
+            onCommandReturn?()
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
     }
 }
 

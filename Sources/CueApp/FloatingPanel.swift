@@ -101,9 +101,13 @@ final class PanelController: NSObject, NSWindowDelegate {
         }
     }
 
-    func show() {
+    func show(prepare: (() -> Void)? = nil) {
         capturePreviousApplication()
-        onWillShow?()
+        if let prepare {
+            prepare()
+        } else {
+            onWillShow?()
+        }
 
         positionOnActiveScreen(height: currentHeight)
         panel.makeKeyAndOrderFront(nil)
@@ -119,7 +123,7 @@ final class PanelController: NSObject, NSWindowDelegate {
 
     /// Updates panel height while keeping the top edge anchored (zero vertical jitter while typing/filtering).
     func updateHeight(_ targetHeight: CGFloat) {
-        let clamped = min(max(targetHeight, 128), 460)
+        let clamped = min(max(targetHeight, 128), 480)
         guard abs(clamped - currentHeight) > 0.5 else { return }
         currentHeight = clamped
 

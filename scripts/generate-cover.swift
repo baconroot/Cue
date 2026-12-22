@@ -102,7 +102,7 @@ let enSubAttrs: [NSAttributedString.Key: Any] = [
     .font: NSFont.systemFont(ofSize: 28, weight: .regular),
     .foregroundColor: NSColor(red: 0.45, green: 0.49, blue: 0.56, alpha: 1.0)
 ]
-NSAttributedString(string: "A minimal native macOS prompt launcher.", attributes: enSubAttrs)
+NSAttributedString(string: "Prompt launcher for macOS.", attributes: enSubAttrs)
     .draw(at: NSPoint(x: leftX, y: 416))
 
 // Subtle native keyboard shortcut + spec pills
@@ -142,10 +142,9 @@ func drawPill(text: String, x: CGFloat, y: CGFloat, dark: Bool = false) -> CGFlo
 }
 
 var px = leftX
-px += drawPill(text: "⌥ Space", x: px, y: 316, dark: true) + 16
-px += drawPill(text: "macOS 14+", x: px, y: 316) + 16
-px += drawPill(text: "Native Swift", x: px, y: 316) + 16
-_ = drawPill(text: "Local-First", x: px, y: 316)
+px += drawPill(text: "⌥ Space 呼出", x: px, y: 316, dark: true) + 14
+px += drawPill(text: "⌥⇧C 划词收藏", x: px, y: 316) + 14
+_ = drawPill(text: "macOS 14+", x: px, y: 316)
 
 // 3. Right Column: Authentic Floating Cue Picker Panel Mockup
 let panelW: CGFloat = 1040
