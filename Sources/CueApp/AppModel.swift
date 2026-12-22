@@ -534,7 +534,7 @@ final class AppModel {
         case .editor:
             targetHeight = 388
         case .settings:
-            targetHeight = 448
+            targetHeight = 404
         }
         panelController.updateHeight(targetHeight)
     }

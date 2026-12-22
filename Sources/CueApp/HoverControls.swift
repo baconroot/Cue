@@ -113,35 +113,37 @@ struct HoverPillButton: View {
     }
 }
 
-/// Outlined secondary button (e.g. custom shortcut recorder) with soft hover fill.
-struct HoverOutlineButton: View {
-    let title: String
-    var isActive: Bool = false
+/// Interactive shortcut recorder pill: click to record a new key combo, Esc or click again to cancel.
+struct HoverHotkeyRecorder: View {
+    let displayString: String
+    let isRecording: Bool
     let action: () -> Void
     @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
-            Text(title)
-                .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(isActive || hovering ? .primary : .secondary)
-                .padding(.horizontal, 9)
+            Text(isRecording ? "按下组合键…" : displayString)
+                .font(.system(size: 12, weight: .medium))
+                .tracking(isRecording ? 0 : 0.4)
+                .foregroundStyle(isRecording || hovering ? Color.primary : Color.primary.opacity(0.88))
+                .frame(minWidth: 88)
+                .padding(.horizontal, 10)
                 .padding(.vertical, 5)
                 .background(
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
                         .fill(
-                            isActive
-                                ? Color.primary.opacity(0.08)
-                                : (hovering ? Color.primary.opacity(0.065) : Color.clear)
+                            isRecording
+                                ? Color.primary.opacity(0.11)
+                                : Color.primary.opacity(hovering ? 0.11 : 0.06)
                         )
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
                         .strokeBorder(
-                            isActive
-                                ? Color.primary.opacity(0.45)
-                                : Color.primary.opacity(hovering ? 0.28 : 0.14),
-                            lineWidth: 0.9
+                            isRecording
+                                ? Color.primary.opacity(0.5)
+                                : Color.primary.opacity(hovering ? 0.25 : 0.12),
+                            lineWidth: isRecording ? 1.1 : 0.85
                         )
                 )
                 .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
@@ -149,6 +151,7 @@ struct HoverOutlineButton: View {
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.11), value: hovering)
+        .help(isRecording ? "按下新快捷键，或按 Esc 取消" : "点击自定义快捷键")
     }
 }
 

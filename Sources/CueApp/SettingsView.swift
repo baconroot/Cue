@@ -12,22 +12,7 @@ struct SettingsView: View {
 
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 18) {
-                    hotkeyPickerSection(
-                        title: "全局呼出快捷键",
-                        subtitle: nil,
-                        action: .togglePanel,
-                        currentSpec: model.settings.hotkey,
-                        presets: HotkeySpec.presets
-                    )
-
-                    hotkeyPickerSection(
-                        title: "划词快速收藏",
-                        subtitle: "选中任意文字后按下，自动带入正文，起个标题即可存入",
-                        action: .captureSelection,
-                        currentSpec: model.settings.captureHotkey,
-                        presets: HotkeySpec.capturePresets
-                    )
-
+                    hotkeySection
                     behaviorSection
                     permissionSection
                     dataSection
@@ -81,44 +66,64 @@ struct SettingsView: View {
         .frame(height: 44)
     }
 
-    private func hotkeyPickerSection(
+    private var hotkeySection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionTitle("快捷键")
+
+            hotkeyRow(
+                title: "全局呼出",
+                subtitle: "随时呼出或收起 Cue 浮窗",
+                action: .togglePanel,
+                currentSpec: model.settings.hotkey,
+                defaultSpec: .optionSpace
+            )
+
+            hotkeyRow(
+                title: "划词快速收藏",
+                subtitle: "选中文字后按下，起个标题即可存入",
+                action: .captureSelection,
+                currentSpec: model.settings.captureHotkey,
+                defaultSpec: .optionShiftC
+            )
+        }
+    }
+
+    private func hotkeyRow(
         title: String,
-        subtitle: String?,
+        subtitle: String,
         action: HotkeyAction,
         currentSpec: HotkeySpec,
-        presets: [(label: String, spec: HotkeySpec)]
+        defaultSpec: HotkeySpec
     ) -> some View {
         let isRecordingThis = model.recordingHotkeyTarget == action
 
-        return VStack(alignment: .leading, spacing: 7) {
-            VStack(alignment: .leading, spacing: 2) {
-                sectionTitle(title)
-                if let subtitle {
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 1.5) {
+                    Text(title)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(.primary)
                     Text(subtitle)
                         .font(.system(size: 11))
                         .foregroundStyle(.tertiary)
                 }
-            }
 
-            HStack(spacing: 6) {
-                ForEach(presets, id: \.spec) { preset in
-                    let active = !isRecordingThis && currentSpec == preset.spec
-                    HoverPillButton(
-                        title: preset.label,
-                        isActive: active,
-                        fontSize: 12,
-                        horizontalPadding: 10,
-                        tracking: 0.4
+                Spacer()
+
+                if !isRecordingThis && currentSpec != defaultSpec {
+                    HoverIconButton(
+                        systemName: "arrow.counterclockwise",
+                        helpText: "恢复默认 (\(defaultSpec.displayString))",
+                        size: 24,
+                        iconSize: 11
                     ) {
-                        model.updateHotkey(preset.spec, for: action)
+                        model.updateHotkey(defaultSpec, for: action)
                     }
                 }
 
-                Spacer(minLength: 4)
-
-                HoverOutlineButton(
-                    title: isRecordingThis ? "请按下组合键…" : "自定义 (\(currentSpec.displayString))",
-                    isActive: isRecordingThis
+                HoverHotkeyRecorder(
+                    displayString: currentSpec.displayString,
+                    isRecording: isRecordingThis
                 ) {
                     if isRecordingThis {
                         model.stopHotkeyRecordingIfNeeded()
@@ -129,7 +134,7 @@ struct SettingsView: View {
             }
 
             if model.failedHotkeyActions.contains(action) {
-                Text("当前快捷键可能与其他应用冲突，请换一个组合键。")
+                Text("当前快捷键可能与其他应用冲突，请点击重新录入。")
                     .font(.system(size: 11))
                     .foregroundStyle(.orange)
             }
