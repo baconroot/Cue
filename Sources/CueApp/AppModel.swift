@@ -86,6 +86,7 @@ final class AppModel {
 
     private var noticeTask: Task<Void, Never>?
     private var quickCaptureCloseTask: Task<Void, Never>?
+    private var accessibilityPollTask: Task<Void, Never>?
     private var isCapturingSelection: Bool = false
 
     var isRecordingHotkey: Bool {
@@ -462,10 +463,57 @@ final class AppModel {
 
     func refreshAccessibilityStatus() {
         isAccessibilityTrusted = PasteEngine.isAccessibilityTrusted
+        if isAccessibilityTrusted {
+            accessibilityPollTask?.cancel()
+            accessibilityPollTask = nil
+        }
     }
 
     func requestAccessibilityPermission() {
         PasteEngine.requestAccessibilityPermission(openSettings: true)
+        startAccessibilityPolling()
+    }
+
+    func relaunchApplication() {
+        let appURL = Bundle.main.bundleURL
+        guard appURL.pathExtension == "app" else { return }
+
+        let pid = ProcessInfo.processInfo.processIdentifier
+        hotkeyManager.unregisterAll()
+
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = [
+            "-c",
+            "for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do kill -0 \(pid) 2>/dev/null || break; sleep 0.05; done; /usr/bin/open \"$1\"",
+            "_",
+            appURL.path
+        ]
+
+        do {
+            try process.run()
+            NSApp.terminate(nil)
+        } catch {
+            appLogger.error("Failed to relaunch app: \(error.localizedDescription, privacy: .public)")
+            registerActiveHotkeys()
+            showNotice("重启失败，请手动退出并重新打开 Cue", kind: .warning)
+        }
+    }
+
+    private func startAccessibilityPolling() {
+        accessibilityPollTask?.cancel()
+        accessibilityPollTask = Task { [weak self] in
+            for _ in 0..<60 {
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled, let self else { return }
+                if PasteEngine.isAccessibilityTrusted {
+                    self.isAccessibilityTrusted = true
+                    self.accessibilityPollTask = nil
+                    return
+                }
+            }
+            self?.accessibilityPollTask = nil
+        }
     }
 
     func exportPrompts() {
@@ -534,7 +582,7 @@ final class AppModel {
         case .editor:
             targetHeight = 388
         case .settings:
-            targetHeight = 404
+            targetHeight = isAccessibilityTrusted ? 404 : 424
         }
         panelController.updateHeight(targetHeight)
     }

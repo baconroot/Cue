@@ -183,7 +183,7 @@ struct SettingsView: View {
     }
 
     private var permissionSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             sectionTitle("系统权限")
 
             HStack {
@@ -206,10 +206,18 @@ struct SettingsView: View {
                     subtleButton("开启权限") {
                         model.requestAccessibilityPermission()
                     }
+                    if model.canConfigureLaunchAtLogin {
+                        subtleButton("重启应用") {
+                            model.relaunchApplication()
+                        }
+                    }
                 }
-                subtleButton("刷新") {
-                    model.refreshAccessibilityStatus()
-                }
+            }
+
+            if !model.isAccessibilityTrusted {
+                Text("若列表里已开启仍未生效，请先选中 Cue 点「−」删除后重新添加，再重启应用。")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.tertiary)
             }
         }
     }
