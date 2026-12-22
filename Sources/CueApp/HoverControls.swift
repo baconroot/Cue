@@ -1,5 +1,20 @@
 import SwiftUI
 
+enum CueTheme {
+    /// Cue's signature Apple Blue matching the app icon, calibrated for light and dark glass.
+    static func accent(for scheme: ColorScheme) -> Color {
+        scheme == .dark
+            ? Color(red: 0.19, green: 0.56, blue: 1.00)
+            : Color(red: 0.11, green: 0.48, blue: 0.95)
+    }
+
+    static func accentHover(for scheme: ColorScheme) -> Color {
+        scheme == .dark
+            ? Color(red: 0.27, green: 0.62, blue: 1.00)
+            : Color(red: 0.08, green: 0.42, blue: 0.89)
+    }
+}
+
 /// Consistent `< 返回` / `< 列表` header button with subtle hover background.
 struct HoverBackButton: View {
     let title: String
@@ -38,16 +53,17 @@ struct HoverIconButton: View {
     var size: CGFloat = 28
     var iconSize: CGFloat = 13
     let action: () -> Void
+    @Environment(\.colorScheme) private var colorScheme
     @State private var hovering = false
 
     private var foregroundColor: Color {
         if isDestructive {
             return hovering ? .red : .secondary
         }
-        if isActive || hovering {
-            return .primary
+        if isActive {
+            return CueTheme.accent(for: colorScheme)
         }
-        return .secondary
+        return hovering ? .primary : .secondary
     }
 
     private var backgroundColor: Color {
@@ -55,7 +71,7 @@ struct HoverIconButton: View {
             return hovering ? Color.red.opacity(0.14) : Color.clear
         }
         if isActive {
-            return Color.primary.opacity(hovering ? 0.14 : 0.09)
+            return CueTheme.accent(for: colorScheme).opacity(hovering ? 0.20 : 0.13)
         }
         return hovering ? Color.primary.opacity(0.08) : Color.clear
     }
@@ -87,6 +103,7 @@ struct HoverPillButton: View {
     var horizontalPadding: CGFloat = 10
     var tracking: CGFloat = 0
     let action: () -> Void
+    @Environment(\.colorScheme) private var colorScheme
     @State private var hovering = false
 
     var body: some View {
@@ -94,14 +111,14 @@ struct HoverPillButton: View {
             Text(title)
                 .font(.system(size: fontSize, weight: .medium))
                 .tracking(tracking)
-                .foregroundStyle(isActive ? Color(nsColor: .controlBackgroundColor) : .primary)
+                .foregroundStyle(isActive ? Color.white : Color.primary)
                 .padding(.horizontal, horizontalPadding)
                 .padding(.vertical, 5.5)
                 .background(
                     RoundedRectangle(cornerRadius: 7, style: .continuous)
                         .fill(
                             isActive
-                                ? Color.primary.opacity(hovering ? 0.96 : 0.86)
+                                ? (hovering ? CueTheme.accentHover(for: colorScheme) : CueTheme.accent(for: colorScheme))
                                 : Color.primary.opacity(hovering ? 0.13 : 0.065)
                         )
                 )
@@ -119,21 +136,22 @@ struct GroupChipButton: View {
     var isSelected: Bool = false
     var isSubtle: Bool = false
     let action: () -> Void
+    @Environment(\.colorScheme) private var colorScheme
     @State private var hovering = false
 
     private var foregroundColor: Color {
         if isSelected {
-            return Color(nsColor: .controlBackgroundColor)
+            return .white
         }
         if isSubtle {
             return hovering ? .primary : .secondary
         }
-        return hovering ? .primary : .primary.opacity(0.82)
+        return hovering ? .primary : .primary.opacity(0.84)
     }
 
     private var backgroundColor: Color {
         if isSelected {
-            return Color.primary.opacity(hovering ? 0.96 : 0.86)
+            return hovering ? CueTheme.accentHover(for: colorScheme) : CueTheme.accent(for: colorScheme)
         }
         if isSubtle {
             return hovering ? Color.primary.opacity(0.09) : Color.clear
@@ -165,14 +183,17 @@ struct HoverHotkeyRecorder: View {
     let displayString: String
     let isRecording: Bool
     let action: () -> Void
+    @Environment(\.colorScheme) private var colorScheme
     @State private var hovering = false
 
     var body: some View {
+        let accent = CueTheme.accent(for: colorScheme)
+
         Button(action: action) {
             Text(isRecording ? "按下组合键…" : displayString)
                 .font(.system(size: 13, weight: .medium))
                 .tracking(isRecording ? 0 : 0.4)
-                .foregroundStyle(isRecording || hovering ? Color.primary : Color.primary.opacity(0.88))
+                .foregroundStyle(isRecording ? accent : (hovering ? Color.primary : Color.primary.opacity(0.88)))
                 .frame(minWidth: 96)
                 .padding(.horizontal, 11)
                 .padding(.vertical, 5.5)
@@ -180,7 +201,7 @@ struct HoverHotkeyRecorder: View {
                     RoundedRectangle(cornerRadius: 7, style: .continuous)
                         .fill(
                             isRecording
-                                ? Color.primary.opacity(0.11)
+                                ? accent.opacity(0.11)
                                 : Color.primary.opacity(hovering ? 0.11 : 0.06)
                         )
                 )
@@ -188,9 +209,9 @@ struct HoverHotkeyRecorder: View {
                     RoundedRectangle(cornerRadius: 7, style: .continuous)
                         .strokeBorder(
                             isRecording
-                                ? Color.primary.opacity(0.5)
+                                ? accent.opacity(0.65)
                                 : Color.primary.opacity(hovering ? 0.25 : 0.12),
-                            lineWidth: isRecording ? 1.1 : 0.85
+                            lineWidth: isRecording ? 1.15 : 0.85
                         )
                 )
                 .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))

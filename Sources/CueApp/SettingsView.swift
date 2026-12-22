@@ -286,9 +286,7 @@ private struct CueSwitch: View {
 
     private var trackColor: Color {
         if isOn {
-            colorScheme == .dark
-                ? Color.white.opacity(hovering ? 0.96 : 0.88)
-                : Color.black.opacity(hovering ? 0.92 : 0.82)
+            hovering ? CueTheme.accentHover(for: colorScheme) : CueTheme.accent(for: colorScheme)
         } else {
             colorScheme == .dark
                 ? Color.white.opacity(hovering ? 0.26 : 0.18)
@@ -297,11 +295,7 @@ private struct CueSwitch: View {
     }
 
     private var knobColor: Color {
-        if isOn && colorScheme == .dark {
-            Color(white: 0.13)
-        } else {
-            Color.white
-        }
+        .white
     }
 
     var body: some View {

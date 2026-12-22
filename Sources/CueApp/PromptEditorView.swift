@@ -3,6 +3,7 @@ import SwiftUI
 
 struct PromptEditorView: View {
     @Bindable var model: AppModel
+    @Environment(\.colorScheme) private var colorScheme
     @State private var draft: EditorDraft
     @State private var titleFocusToken: Int = 1
     @State private var contentFocusToken: Int = 0
@@ -134,11 +135,11 @@ struct PromptEditorView: View {
                         .padding(.vertical, 3)
                         .background(
                             RoundedRectangle(cornerRadius: 6.5, style: .continuous)
-                                .fill(Color.primary.opacity(0.07))
+                                .fill(CueTheme.accent(for: colorScheme).opacity(0.08))
                         )
                         .overlay(
                             RoundedRectangle(cornerRadius: 6.5, style: .continuous)
-                                .strokeBorder(Color.primary.opacity(0.28), lineWidth: 0.9)
+                                .strokeBorder(CueTheme.accent(for: colorScheme).opacity(0.6), lineWidth: 1.0)
                         )
                     } else {
                         GroupChipButton(
@@ -240,26 +241,25 @@ struct PromptEditorView: View {
             Spacer()
 
             Button(action: save) {
+                let enabled = canSave && !savedConfirmation
                 HStack(spacing: 6) {
                     Text(savedConfirmation ? "已保存" : "保存")
                         .font(.system(size: 13.5, weight: .medium))
                     if !savedConfirmation {
                         Text(draft.openedFromCapture && canSave ? "↵" : "⌘↵")
                             .font(.system(size: 11.5, design: .monospaced))
-                            .opacity(0.75)
+                            .opacity(0.82)
                     }
                 }
-                .foregroundStyle(Color(nsColor: .controlBackgroundColor))
+                .foregroundStyle(enabled ? Color.white : Color.primary.opacity(0.4))
                 .padding(.horizontal, 14)
                 .padding(.vertical, 7)
                 .background(
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .fill(
-                            Color.primary.opacity(
-                                canSave && !savedConfirmation
-                                    ? (saveButtonHovering ? 1.0 : 0.86)
-                                    : 0.28
-                            )
+                            enabled
+                                ? (saveButtonHovering ? CueTheme.accentHover(for: colorScheme) : CueTheme.accent(for: colorScheme))
+                                : Color.primary.opacity(0.12)
                         )
                 )
                 .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))

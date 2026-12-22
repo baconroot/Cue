@@ -28,6 +28,7 @@ struct CueRootView: View {
 
 struct PickerView: View {
     @Bindable var model: AppModel
+    @Environment(\.colorScheme) private var colorScheme
     @State private var inlineGroupText: String = ""
 
     var body: some View {
@@ -188,11 +189,11 @@ struct PickerView: View {
         .padding(.vertical, 3)
         .background(
             RoundedRectangle(cornerRadius: 6.5, style: .continuous)
-                .fill(Color.primary.opacity(0.07))
+                .fill(CueTheme.accent(for: colorScheme).opacity(0.08))
         )
         .overlay(
             RoundedRectangle(cornerRadius: 6.5, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.28), lineWidth: 0.9)
+                .strokeBorder(CueTheme.accent(for: colorScheme).opacity(0.6), lineWidth: 1.0)
         )
     }
 
