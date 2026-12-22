@@ -63,12 +63,15 @@ final class PanelController: NSObject, NSWindowDelegate {
             self?.onEscape?()
         }
 
+        let cornerRadius: CGFloat = 14
         let visualEffect = NSVisualEffectView(frame: initialFrame)
         visualEffect.material = .popover
         visualEffect.blendingMode = .behindWindow
         visualEffect.state = .active
+        visualEffect.maskImage = Self.roundedMaskImage(cornerRadius: cornerRadius)
         visualEffect.wantsLayer = true
-        visualEffect.layer?.cornerRadius = 14
+        visualEffect.layer?.cornerRadius = cornerRadius
+        visualEffect.layer?.cornerCurve = .circular
         visualEffect.layer?.masksToBounds = true
         visualEffect.autoresizingMask = [.width, .height]
 
@@ -77,9 +80,13 @@ final class PanelController: NSObject, NSWindowDelegate {
         hostingView.autoresizingMask = [.width, .height]
         hostingView.wantsLayer = true
         hostingView.layer?.backgroundColor = NSColor.clear.cgColor
+        hostingView.layer?.cornerRadius = cornerRadius
+        hostingView.layer?.cornerCurve = .circular
+        hostingView.layer?.masksToBounds = true
 
         visualEffect.addSubview(hostingView)
         panel.contentView = visualEffect
+        panel.invalidateShadow()
     }
 
     isolated deinit {
@@ -131,6 +138,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         }
 
         panel.setFrame(frame, display: true, animate: false)
+        panel.invalidateShadow()
     }
 
     func windowDidResignKey(_ notification: Notification) {
@@ -156,6 +164,25 @@ final class PanelController: NSObject, NSWindowDelegate {
         let y = max(visible.minY + 20, min(rawY, visible.maxY - height - 20))
 
         panel.setFrame(NSRect(x: x, y: y, width: panelWidth, height: height), display: true, animate: false)
+        panel.invalidateShadow()
+    }
+
+    /// Stretchable rounded mask so NSVisualEffectView's WindowServer backdrop never bleeds square corners.
+    private static func roundedMaskImage(cornerRadius: CGFloat) -> NSImage {
+        let edge = cornerRadius * 2 + 2
+        let image = NSImage(size: NSSize(width: edge, height: edge), flipped: false) { rect in
+            NSColor.black.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: cornerRadius, yRadius: cornerRadius).fill()
+            return true
+        }
+        image.capInsets = NSEdgeInsets(
+            top: cornerRadius,
+            left: cornerRadius,
+            bottom: cornerRadius,
+            right: cornerRadius
+        )
+        image.resizingMode = .stretch
+        return image
     }
 
     private func screenContainingMouse() -> NSScreen? {
