@@ -45,10 +45,6 @@ final class PasteEngine {
         }
     }
 
-    func currentClipboardText() -> String? {
-        NSPasteboard.general.string(forType: .string)
-    }
-
     func performInsert(
         text: String,
         targetApp: NSRunningApplication?,

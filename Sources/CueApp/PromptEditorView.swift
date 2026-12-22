@@ -48,7 +48,7 @@ struct PromptEditorView: View {
 
                 PromptContentEditor(
                     text: $draft.content,
-                    placeholder: "输入 Prompt 正文…\n支持使用 {{clipboard}} 自动插入当前剪贴板内容",
+                    placeholder: "输入 Prompt 正文…",
                     focusToken: contentFocusToken,
                     onCommitShortcut: save
                 )
@@ -62,9 +62,11 @@ struct PromptEditorView: View {
                         .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.75)
                 )
 
-                Text(helperCaption)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.tertiary)
+                if let helperCaption {
+                    Text(helperCaption)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.tertiary)
+                }
             }
             .padding(14)
 
@@ -83,11 +85,11 @@ struct PromptEditorView: View {
         return "标题，例如：代码审查"
     }
 
-    private var helperCaption: String {
+    private var helperCaption: String? {
         if draft.openedFromCapture && !draft.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return "已填入选中文字，写完标题按 ↵ 即可保存，也可按 Tab 修改正文"
         }
-        return "正文里加 {{clipboard}}，填入时会自动拼入你刚复制的内容"
+        return nil
     }
 
     private var headerTitle: String {

@@ -264,8 +264,6 @@ final class AppModel {
     }
 
     func activatePrompt(_ prompt: PromptItem, copyOnly: Bool = false) {
-        let clipboardBefore = pasteEngine.currentClipboardText()
-        let resolvedText = prompt.resolvedContent(clipboardText: clipboardBefore)
         let targetApp = panelController?.previousApplication
         let currentSettings = settings
 
@@ -274,7 +272,7 @@ final class AppModel {
         Task { [weak self] in
             guard let self else { return }
             let outcome = await self.pasteEngine.performInsert(
-                text: resolvedText,
+                text: prompt.content,
                 targetApp: targetApp,
                 forceCopyOnly: copyOnly,
                 settings: currentSettings,

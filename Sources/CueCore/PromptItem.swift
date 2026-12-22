@@ -37,14 +37,6 @@ public struct PromptItem: Identifiable, Hashable, Codable, Sendable {
             .filter { !$0.isEmpty }
         return components.joined(separator: " ")
     }
-
-    /// Resolves lightweight built-in tokens without requiring extra UI chrome.
-    public func resolvedContent(clipboardText: String?) -> String {
-        guard content.contains("{{clipboard}}") else {
-            return content
-        }
-        return content.replacingOccurrences(of: "{{clipboard}}", with: clipboardText ?? "")
-    }
 }
 
 public extension PromptItem {
@@ -66,7 +58,7 @@ public extension PromptItem {
             ),
             PromptItem(
                 title: "文字润色（克制自然）",
-                content: "请帮我润色下面这段文字，保持原意、语气自然克制、删掉冗余修饰词，不要使用夸张营销腔或生硬翻译腔：\n\n{{clipboard}}",
+                content: "请帮我润色下面这段文字，保持原意、语气自然克制、删掉冗余修饰词，不要使用夸张营销腔或生硬翻译腔：\n\n",
                 isPinned: false,
                 createdAt: now.addingTimeInterval(-300),
                 updatedAt: now.addingTimeInterval(-300)

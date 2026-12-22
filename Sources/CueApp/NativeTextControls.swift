@@ -227,7 +227,7 @@ struct TitleTextField: NSViewRepresentable {
 }
 
 /// Native multi-line NSTextView tailored for prompt editing:
-/// - Disables smart quotes / smart dashes so code, JSON, and {{clipboard}} tokens stay literal.
+/// - Disables smart quotes / smart dashes so code and JSON stay literal.
 /// - Supports Cmd+Return to save immediately.
 struct PromptContentEditor: NSViewRepresentable {
     @Binding var text: String

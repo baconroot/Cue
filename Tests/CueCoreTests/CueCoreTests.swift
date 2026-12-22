@@ -25,15 +25,6 @@ struct CueCoreTests {
         #expect(fuzzy.first?.title == "Code Review")
     }
 
-    @Test func `clipboard token resolves cleanly when present`() {
-        let item = PromptItem(title: "润色", content: "润色：\n{{clipboard}}")
-        #expect(item.resolvedContent(clipboardText: "你好世界") == "润色：\n你好世界")
-        #expect(item.resolvedContent(clipboardText: nil) == "润色：\n")
-
-        let plain = PromptItem(title: "普通", content: "无占位符内容")
-        #expect(plain.resolvedContent(clipboardText: "ignored") == "无占位符内容")
-    }
-
     @Test func `preview line collapses multiline whitespace`() {
         let item = PromptItem(title: "多行", content: "第一行\n\n   第二行\t第三段  ")
         #expect(item.previewLine == "第一行 第二行 第三段")
