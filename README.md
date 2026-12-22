@@ -16,12 +16,7 @@
 </p>
 
 <p align="center">
-  <sub>
-    仅支持 macOS 14.0+（Apple Silicon / Intel） ·
-    <a href="https://github.com/baconroot/Cue/releases">全部版本</a> ·
-    <a href="#安装">安装</a> ·
-    <a href="#快捷键">快捷键</a>
-  </sub>
+  <sub>仅支持 macOS 14.0+（Apple Silicon / Intel）</sub>
 </p>
 
 ---
