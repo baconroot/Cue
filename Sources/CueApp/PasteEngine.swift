@@ -50,7 +50,7 @@ final class PasteEngine {
         targetApp: NSRunningApplication?,
         forceCopyOnly: Bool,
         settings: AppSettings,
-        dismissPanel: @escaping () -> Void
+        dismissPanel: @escaping () async -> Void
     ) async -> PasteOutcome {
         // Cancel any pending restore from a rapid previous paste so it never races this one.
         restoreTask?.cancel()
@@ -60,20 +60,20 @@ final class PasteEngine {
 
         if forceCopyOnly || !settings.autoPaste {
             writeText(text, to: pasteboard)
-            dismissPanel()
+            await dismissPanel()
             return .copiedOnly
         }
 
         guard Self.isAccessibilityTrusted else {
             writeText(text, to: pasteboard)
-            dismissPanel()
+            await dismissPanel()
             return .copiedNeedsAccessibility
         }
 
         let backup: ClipboardBackup? = settings.restoreClipboard ? captureBackup(from: pasteboard) : nil
         let writtenChangeCount = writeText(text, to: pasteboard)
 
-        dismissPanel()
+        await dismissPanel()
 
         // If our app somehow became active (e.g. opened via menu bar or editor), hand focus back explicitly.
         if let targetApp,
@@ -83,7 +83,7 @@ final class PasteEngine {
         }
 
         // Wait briefly for key window focus to settle in native, browser, and Electron apps.
-        try? await Task.sleep(for: .milliseconds(50))
+        try? await Task.sleep(for: .milliseconds(40))
 
         let posted = synthesizeCommandKey(0x09) // kVK_ANSI_V
         if !posted {

@@ -233,7 +233,7 @@ final class AppModel {
                 }
 
                 let previousApp = panelController.previousApplication
-                panelController.hide()
+                panelController.hide(animated: false)
                 if let previousApp, !previousApp.isTerminated {
                     previousApp.activate()
                 }
@@ -311,7 +311,7 @@ final class AppModel {
                 forceCopyOnly: copyOnly,
                 settings: currentSettings,
                 dismissPanel: { [weak self] in
-                    self?.panelController?.hide()
+                    await self?.panelController?.hideForPaste()
                 }
             )
 
